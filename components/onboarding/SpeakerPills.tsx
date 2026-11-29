@@ -39,6 +39,7 @@ const SPEAKER_CONFIG: Record<DialogueSender, {
             fogDensity={0.5}
             particleCount={40}
             lockTarget={{ x: 48, y: 48 }}
+            enableArchiveObserver={false}
           />
         </div>
       </div>

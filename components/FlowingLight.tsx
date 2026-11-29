@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { registerBubbleCallback } from "./speechBubbleUtils";
 import { useDiagnosticObserver } from "@/hooks/useDiagnosticObserver";
 import { useBREStore } from "@/store/breStore";
+import { createAtomArchiveSession, type AtomArchiveSession } from "@/lib/atomArchiveObserver";
 
 interface LightParticle {
     x: number;
@@ -24,6 +25,9 @@ interface FlowingLightProps {
     fogDensity?: number;
     particleCount?: number;
     lockTarget?: { x: number; y: number };
+    activeHandle?: string;
+    canArchive?: boolean;
+    enableArchiveObserver?: boolean;
 }
 
 interface ChatMessage {
@@ -40,7 +44,10 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     lightIntensity = 1,
     fogDensity = 0.8,
     particleCount = 80,
-    lockTarget
+    lockTarget,
+    activeHandle,
+    canArchive = false,
+    enableArchiveObserver = true
 }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -53,6 +60,14 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
     const lastChatTimeRef = useRef(0);
     const currentElementRef = useRef<HTMLElement | null>(null);
+    const archiveSessionRef = useRef<AtomArchiveSession | null>(null);
+    if (enableArchiveObserver && !archiveSessionRef.current) {
+        archiveSessionRef.current = createAtomArchiveSession();
+    }
+    const activeHandleRef = useRef(activeHandle);
+    activeHandleRef.current = activeHandle;
+    const canArchiveRef = useRef(canArchive);
+    canArchiveRef.current = canArchive;
 
     // Global Hover Context Logic for Atom
     const hoverTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -123,6 +138,11 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                         }
 
                         showSpeechBubble(aiHint);
+                        archiveSessionRef.current?.record({
+                            kind: 'atom_hint',
+                            label: `${context} -> ${aiHint}`,
+                            bre: useBREStore.getState().alignment,
+                        });
                     } catch (error) {
                         console.error("Hover generation failed", error);
                     } finally {
@@ -201,6 +221,11 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
 
                     const { showSpeechBubble } = await import('./speechBubbleUtils');
                     showSpeechBubble(aiHint);
+                    archiveSessionRef.current?.record({
+                        kind: 'atom_hint',
+                        label: `${context} -> ${aiHint}`,
+                        bre: useBREStore.getState().alignment,
+                    });
                 } catch (err) {
                     console.error("Mobile hint failed", err);
                 }
@@ -224,6 +249,131 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     // Activate BRE Diagnostic Layer
     useDiagnosticObserver();
     const alignment = useBREStore((state) => state.alignment);
+    const alignmentRef = useRef(alignment);
+    alignmentRef.current = alignment;
+    const prevBreStatusRef = useRef(alignment.status);
+
+    // Continuous privacy-safe screen/interaction observation + Books OS daily archive flush
+    useEffect(() => {
+        if (!enableArchiveObserver || typeof window === 'undefined') return;
+        const session = archiveSessionRef.current;
+        if (!session) return;
+
+        const recordVisit = () => {
+            const host = window.location.hostname || 'itsyouonline.com';
+            const path = window.location.pathname || '/';
+            const scope = activeHandleRef.current ? `@${activeHandleRef.current}` : host;
+            session.record({
+                kind: 'screen_visit',
+                label: `Active on ${scope} (${path})`,
+                host,
+                path,
+                bre: alignmentRef.current,
+            });
+        };
+
+        recordVisit();
+
+        const handleInteractionClick = (e: MouseEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (!target) return;
+            // Never capture keystrokes or values inside form inputs / password fields
+            if (target.closest('input, textarea, select, [contenteditable="true"], [type="password"]')) {
+                return;
+            }
+            const interactive = target.closest('button, a, [data-atom], [data-one], [role="button"]') as HTMLElement | null;
+            if (!interactive) return;
+
+            const rawLabel =
+                interactive.dataset.atom ||
+                interactive.dataset.one ||
+                interactive.getAttribute('aria-label') ||
+                interactive.title ||
+                interactive.innerText?.trim() ||
+                '';
+            if (!rawLabel || rawLabel.length > 80) return;
+
+            session.record({
+                kind: 'interaction',
+                label: `Clicked ${rawLabel}`,
+                bre: alignmentRef.current,
+            });
+        };
+
+        const flushIfAuthorized = (force: boolean) => {
+            if (!canArchiveRef.current) return;
+            void session.flush({
+                force,
+                handle: activeHandleRef.current,
+                bre: alignmentRef.current,
+            });
+        };
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') {
+                flushIfAuthorized(true);
+            }
+        };
+
+        const handlePageHide = () => {
+            flushIfAuthorized(true);
+        };
+
+        window.addEventListener('popstate', recordVisit);
+        window.addEventListener('hashchange', recordVisit);
+        window.addEventListener('click', handleInteractionClick, { capture: true });
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        window.addEventListener('pagehide', handlePageHide);
+
+        const flushInterval = window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                flushIfAuthorized(false);
+            }
+        }, 60_000);
+
+        return () => {
+            window.removeEventListener('popstate', recordVisit);
+            window.removeEventListener('hashchange', recordVisit);
+            window.removeEventListener('click', handleInteractionClick, { capture: true });
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            window.removeEventListener('pagehide', handlePageHide);
+            window.clearInterval(flushInterval);
+        };
+    }, [enableArchiveObserver]);
+
+    useEffect(() => {
+        if (!enableArchiveObserver || typeof window === 'undefined') return;
+        const session = archiveSessionRef.current;
+        if (!session) return;
+
+        if (activeHandle) {
+            session.record({
+                kind: 'screen_visit',
+                label: `Entered @${activeHandle}`,
+                bre: alignmentRef.current,
+            });
+        }
+
+        if (canArchive) {
+            session.resetAuthBackoff();
+            void session.flush({
+                force: false,
+                handle: activeHandle,
+                bre: alignmentRef.current,
+            });
+        }
+    }, [enableArchiveObserver, activeHandle, canArchive]);
+
+    useEffect(() => {
+        if (!enableArchiveObserver) return;
+        if (prevBreStatusRef.current === alignment.status) return;
+        prevBreStatusRef.current = alignment.status;
+        archiveSessionRef.current?.record({
+            kind: 'bre_shift',
+            label: `Alignment shifted to ${alignment.status} (${alignment.score}, integrity ${alignment.integrity}%)`,
+            bre: alignment,
+        });
+    }, [enableArchiveObserver, alignment]);
 
     const createParticle = useCallback((x: number, y: number): LightParticle => {
         const angle = Math.random() * Math.PI * 2;

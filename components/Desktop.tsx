@@ -6,7 +6,6 @@ import ContextMenu from "./ContextMenu";
 import MatrixRain from "./MatrixRain";
 import Taskbar from "./Taskbar";
 import SphereImageGrid from "./SphereImageGrid";
-import { FlowingLight } from "./FlowingLight";
 
 import { PortalLayout } from "./PortalLayout";
 import SpeedBumpTaskbar from "./SpeedBumpTaskbar";
@@ -394,12 +393,6 @@ const Desktop: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           onAgentClick={(agent) => {
             handleAgentClick(agent);
           }}
-        />
-
-        {/* ONEAI Observer — highest layer, follows everywhere */}
-        <FlowingLight
-          className="fixed inset-0 z-10001 pointer-events-none bg-transparent"
-          particleCount={typeof window !== 'undefined' && window.innerWidth < 768 ? 40 : 80}
         />
       </main>
     </PortalLayout>

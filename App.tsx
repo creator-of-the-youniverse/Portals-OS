@@ -857,10 +857,6 @@ const App: React.FC = () => {
                   >
                     Owner Sign In
                   </button>
-                  <FlowingLight
-                    className="fixed inset-0 z-10001 pointer-events-none bg-transparent"
-                    particleCount={typeof window !== "undefined" && window.innerWidth < 768 ? 40 : 80}
-                  />
                 </motion.div>
               )}
 
@@ -1134,6 +1130,12 @@ const App: React.FC = () => {
       <GenesisRegistryModal
         isOpen={isGenesisRegistryOpen}
         onClose={() => setGenesisRegistryOpen(false)}
+      />
+      <FlowingLight
+        className="fixed inset-0 z-[10001] pointer-events-none bg-transparent"
+        particleCount={typeof window !== "undefined" && window.innerWidth < 768 ? 40 : 80}
+        activeHandle={identity?.username || onboarding.handle || undefined}
+        canArchive={Boolean(subdomainOsActive)}
       />
       <Analytics />
       {!(isFoundingAngelsSuccess || isFoundingAngelsCancel || isFoundingAngelsOffer || isGenesisRegistryRoute) && (

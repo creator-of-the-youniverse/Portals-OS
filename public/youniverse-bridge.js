@@ -1,8 +1,9 @@
 /**
  * public/youniverse-bridge.js
  *
- * Universal 1-line Sovereign Bridge for standalone *.itsyouonline.com apps
- * (e.g., clubyouniverse.itsyouonline.com or any Google AI Studio -> GitHub -> Vercel app).
+ * Universal 1-line Sovereign Bridge + Ambient Atom FlowingLight Orb for standalone
+ * *.itsyouonline.com apps (e.g., clubyouniverse.itsyouonline.com or any Google AI
+ * Studio -> GitHub -> Vercel app).
  *
  * Usage in any standalone app's index.html:
  *   <script src="https://itsyouonline.com/youniverse-bridge.js" defer></script>
@@ -66,8 +67,134 @@
   };
   var cornerCss = posStyles[position] || posStyles["top-right"];
 
+  function recordMultiverseVisit() {
+    try {
+      var key = "atom_multiverse_observations_v1";
+      var raw = window.localStorage.getItem(key);
+      var list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) list = [];
+      list.push({
+        kind: "screen_visit",
+        host: host || "standalone",
+        path: (window.location && window.location.pathname) || "/",
+        timestamp: new Date().toISOString(),
+      });
+      window.localStorage.setItem(key, JSON.stringify(list.slice(-50)));
+    } catch (e) {
+      // Ignore storage errors in restricted contexts
+    }
+  }
+
+  function startAmbientAtomOrb(shadow) {
+    var canvas = document.createElement("canvas");
+    canvas.setAttribute(
+      "style",
+      "position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2147482999;"
+    );
+    shadow.appendChild(canvas);
+
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    var reducedMotion = false;
+    try {
+      reducedMotion =
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch (e) {
+      reducedMotion = false;
+    }
+
+    var width = 0;
+    var height = 0;
+    var mouse = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.35 };
+    var orb = { x: mouse.x, y: mouse.y };
+    var particles = [];
+
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    }
+    resize();
+
+    for (var i = 0; i < (reducedMotion ? 8 : 28); i++) {
+      particles.push({
+        x: orb.x,
+        y: orb.y,
+        vx: (Math.random() - 0.5) * 0.6,
+        vy: (Math.random() - 0.5) * 0.6,
+        r: Math.random() * 2 + 1,
+        life: Math.random(),
+      });
+    }
+
+    window.addEventListener("resize", resize);
+    window.addEventListener("mousemove", function (e) {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+    });
+
+    function drawFrame(time) {
+      ctx.clearRect(0, 0, width, height);
+
+      if (!reducedMotion) {
+        orb.x += (mouse.x - orb.x) * 0.06;
+        orb.y += (mouse.y - orb.y) * 0.06;
+      } else {
+        orb.x = width - 72;
+        orb.y = 72;
+      }
+
+      var pulse = reducedMotion ? 1 : 1 + Math.sin((time || 0) * 0.0025) * 0.08;
+      var radius = 56 * pulse;
+      var grad = ctx.createRadialGradient(orb.x, orb.y, 2, orb.x, orb.y, radius);
+      grad.addColorStop(0, "rgba(34, 211, 238, 0.32)");
+      grad.addColorStop(0.45, "rgba(168, 85, 247, 0.16)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(orb.x, orb.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(165, 243, 252, 0.85)";
+      ctx.beginPath();
+      ctx.arc(orb.x, orb.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (!reducedMotion) {
+        for (var j = 0; j < particles.length; j++) {
+          var p = particles[j];
+          p.x += p.vx + (orb.x - p.x) * 0.025;
+          p.y += p.vy + (orb.y - p.y) * 0.025;
+          p.life -= 0.008;
+          if (p.life <= 0) {
+            p.x = orb.x + (Math.random() - 0.5) * 20;
+            p.y = orb.y + (Math.random() - 0.5) * 20;
+            p.vx = (Math.random() - 0.5) * 0.8;
+            p.vy = (Math.random() - 0.5) * 0.8;
+            p.life = 1;
+          }
+          ctx.fillStyle = "rgba(192, 132, 252, " + (p.life * 0.45).toFixed(2) + ")";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        window.requestAnimationFrame(drawFrame);
+      }
+    }
+
+    if (reducedMotion) {
+      drawFrame(0);
+    } else {
+      window.requestAnimationFrame(drawFrame);
+    }
+  }
+
   function mount() {
     if (!document.body) return;
+
+    recordMultiverseVisit();
 
     var hostNode = document.createElement("div");
     hostNode.id = "youniverse-sovereign-bridge";
@@ -77,11 +204,13 @@
     );
 
     var shadow = hostNode.attachShadow({ mode: "open" });
+    startAmbientAtomOrb(shadow);
 
     var style = document.createElement("style");
     style.textContent = [
       ":host { all: initial; }",
       ".pill {",
+      "  position: relative; z-index: 2147483001;",
       "  display: inline-flex; align-items: center; gap: 8px;",
       "  padding: 6px 10px; border-radius: 9999px;",
       "  background: rgba(9, 9, 11, 0.88);",
@@ -127,6 +256,7 @@
       "}",
       "button.toggle:hover { background: rgba(255, 255, 255, 0.16); color: #ffffff; }",
       ".orb {",
+      "  position: relative; z-index: 2147483001;",
       "  display: none; align-items: center; justify-content: center;",
       "  width: 34px; height: 34px; border-radius: 9999px;",
       "  background: rgba(9, 9, 11, 0.9);",
