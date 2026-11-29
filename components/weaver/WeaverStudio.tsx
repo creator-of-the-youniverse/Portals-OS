@@ -157,6 +157,7 @@ export const WeaverStudio: React.FC<WeaverStudioProps> = ({
 }) => {
   const onboarding = useKernel((s) => s.onboarding);
   const setWeavedWidgets = useKernel((s) => s.setWeavedWidgets);
+  const openWindow = useKernel((s) => s.openWindow);
 
   const activeProjectId = useWeaverStore((s) => s.activeProjectId);
   const title = useWeaverStore((s) => s.title);
@@ -762,13 +763,23 @@ export const WeaverStudio: React.FC<WeaverStudioProps> = ({
             </span>
           )}
           {lastArchive && (
-            <span
-              className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full border bg-amber-950/50 border-amber-500/40 text-amber-200"
-              title={`Books OS Archive: ${lastArchive.towerId} → ${lastArchive.shelfId} → ${lastArchive.bookId}${lastArchive.pageId ? ` → ${lastArchive.pageId}` : ""} (Record: ${lastArchive.recordId}, Hash: ${lastArchive.versionHash.slice(0, 10)})`}
+            <button
+              type="button"
+              onClick={() =>
+                openWindow("booksOs", { width: 1180, height: 760 }, {
+                  towerId: lastArchive.towerId,
+                  shelfId: lastArchive.shelfId,
+                  bookId: lastArchive.bookId,
+                  pageId: lastArchive.pageId,
+                  recordId: lastArchive.recordId,
+                })
+              }
+              className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full border bg-amber-950/50 border-amber-500/40 hover:border-amber-400/70 hover:bg-amber-900/50 text-amber-200 transition-colors cursor-pointer"
+              title={`Open in Books OS (books.itsyouonline.com): ${lastArchive.towerId} → ${lastArchive.shelfId} → ${lastArchive.bookId}${lastArchive.pageId ? ` → ${lastArchive.pageId}` : ""} (Record: ${lastArchive.recordId}, Hash: ${lastArchive.versionHash.slice(0, 10)})`}
             >
               <Archive className="w-2.5 h-2.5 text-amber-400" />
               {lastArchive.towerId} · {lastArchive.shelfId} · {lastArchive.bookId}
-            </span>
+            </button>
           )}
           {dirty && (
             <span className="text-[10px] font-mono text-amber-400/90" title="Unsaved changes">

@@ -128,7 +128,13 @@ const useKernelStore = create<KernelState>()(
           set((state) => ({
             windows: state.windows.map(w =>
               w.id === existingWindow.id
-                ? { ...w, minimized: false, zIndex: state.nextZIndex, initialPayload: initialPayload || w.initialPayload }
+                ? {
+                    ...w,
+                    minimized: false,
+                    zIndex: state.nextZIndex,
+                    initialPayload: initialPayload || w.initialPayload,
+                    metadata: metadata !== undefined ? metadata : w.metadata,
+                  }
                 : w
             ),
             nextZIndex: state.nextZIndex + 1,
@@ -156,9 +162,18 @@ const useKernelStore = create<KernelState>()(
             width: Math.min(1280, screenWidth - 80),
             height: Math.min(780, screenHeight - 90)
           };
+        } else if (
+          (appId === 'booksOs' || appId === 'clubYouniverse') &&
+          size.width === 600 &&
+          size.height === 450
+        ) {
+          size = {
+            width: Math.min(1180, screenWidth - 80),
+            height: Math.min(760, screenHeight - 90),
+          };
         }
 
-        if (appId === 'subscription' || appId === 'weaver') {
+        if (appId === 'subscription' || appId === 'weaver' || appId === 'booksOs' || appId === 'clubYouniverse') {
           position = {
             x: Math.max(0, (screenWidth - size.width) / 2),
             y: Math.max(0, (screenHeight - size.height) / 2)

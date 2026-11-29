@@ -1,6 +1,6 @@
 import React, { lazy } from "react";
 import { AppId, BuiltInAppId, AppDefinition, ProjectFolder, WeavedWidget } from "./types";
-import { FileText, Folder, FolderOpen, Sparkles, Radio, Globe, Code } from "lucide-react";
+import { FileText, Folder, FolderOpen, Sparkles, Radio, Globe, Code, BookOpen } from "lucide-react";
 import {
   TerminalIcon,
   ContactIcon,
@@ -104,6 +104,14 @@ export const APPS_CONFIG: Record<BuiltInAppId, AppDefinition> = {
     description:
       "Club Youniverse PWA — live autonomous radio, stage, and community at clubyouniverse.itsyouonline.com.",
   },
+  booksOs: {
+    id: "booksOs" as BuiltInAppId,
+    name: "Books OS",
+    icon: BookOpen,
+    component: lazy(() => import("./apps/BooksOS")),
+    description:
+      "Books OS visual archive & knowledge vault — enter your living 80-year library at books.itsyouonline.com.",
+  },
   nexusCommand: {
     id: "nexusCommand" as BuiltInAppId,
     name: "Nexus Roadmap",
@@ -151,6 +159,7 @@ const CORE_APP_IDS: BuiltInAppId[] = [
   "omniedia" as BuiltInAppId,
   "messages" as BuiltInAppId,
   "ones" as BuiltInAppId,
+  "booksOs" as BuiltInAppId,
   "clubYouniverse" as BuiltInAppId,
   "browser" as BuiltInAppId,
 ];

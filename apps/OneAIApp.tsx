@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { CLUB_YOUNIVERSE_URL } from "../lib/clubYouniverse";
+import { BOOKS_OS_HOST, buildBooksOsAppUrl } from "../lib/booksOsApp";
+import { useKernel } from "../store/kernel";
 import { useYouniverse } from "../components/YouniverseProvider";
 import { chatWithAtom, type AtomChatTurn } from "../lib/oneai";
 import {
@@ -49,8 +51,22 @@ function buildInitialGreeting(handle?: string, archives: AtomArchivedMemory[] = 
 
 const OneAIApp: React.FC<AppProps> = () => {
   const { identity } = useYouniverse();
+  const openWindow = useKernel((s) => s.openWindow);
   const handle = identity?.username || undefined;
   const chatStorageKey = getChatStorageKey(handle);
+
+  const openBooksOs = useCallback(
+    (params?: {
+      towerId?: string;
+      shelfId?: string;
+      bookId?: string;
+      pageId?: string;
+      recordId?: string;
+    }) => {
+      openWindow("booksOs", { width: 1180, height: 760 }, { handle, ...params });
+    },
+    [handle, openWindow]
+  );
 
   const [archives, setArchives] = useState<AtomArchivedMemory[]>([]);
   const [loadingVault, setLoadingVault] = useState(false);
@@ -312,6 +328,26 @@ const OneAIApp: React.FC<AppProps> = () => {
               </button>
             </div>
 
+            <div className="flex items-center gap-2 mb-3">
+              <button
+                type="button"
+                onClick={() => openBooksOs()}
+                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/20 to-cyan-500/20 border border-amber-400/35 hover:border-amber-300/60 hover:from-amber-500/30 hover:to-cyan-500/30 text-xs font-semibold text-amber-200 transition-all cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-amber-300" />
+                <span>Enter Books OS</span>
+              </button>
+              <a
+                href={buildBooksOsAppUrl({ handle })}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Open full app at ${BOOKS_OS_HOST}`}
+                className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-400/40 text-white/60 hover:text-cyan-300 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+
             {archives.length === 0 ? (
               <div className="p-4 rounded-xl border border-dashed border-white/10 bg-white/[0.02] text-[11px] text-white/40 font-mono leading-relaxed">
                 No archived chronicles loaded yet. Keep building or click{" "}
@@ -320,9 +356,20 @@ const OneAIApp: React.FC<AppProps> = () => {
             ) : (
               <div className="space-y-2 overflow-y-auto pr-1 max-h-60">
                 {archives.map((entry) => (
-                  <div
+                  <button
                     key={entry.id}
-                    className="p-3 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-500/30 transition-colors"
+                    type="button"
+                    onClick={() =>
+                      openBooksOs({
+                        towerId: entry.towerId,
+                        shelfId: entry.shelfId,
+                        bookId: entry.bookId,
+                        pageId: entry.pageId ?? undefined,
+                        recordId: entry.id,
+                      })
+                    }
+                    title={`Open ${entry.bookId || entry.shelfId} in Books OS`}
+                    className="w-full text-left p-3 rounded-xl bg-white/5 border border-white/10 hover:border-amber-400/40 hover:bg-white/[0.07] transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/20">
@@ -340,7 +387,7 @@ const OneAIApp: React.FC<AppProps> = () => {
                         {entry.summary}
                       </div>
                     )}
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

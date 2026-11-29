@@ -13,6 +13,7 @@ export type BuiltInAppId =
   | "messages"
   | "ones"
   | "clubYouniverse"
+  | "booksOs"
   | "nexusCommand"
   | "weaver"
   | "webApp"
