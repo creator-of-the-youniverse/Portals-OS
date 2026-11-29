@@ -8,8 +8,9 @@ interface OwnerLoginModalProps {
   isOpen: boolean;
   onClose: () => void;
   handle: string;
-  onLoginSuccess: (token: string) => void;
+  onLoginSuccess: (token: string, meta?: { homeverseHandle?: string }) => void;
   initialMode?: 'password' | 'passkey' | 'recover' | 'enroll';
+  fromSubdomain?: string | null;
 }
 
 export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
@@ -18,6 +19,7 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
   handle,
   onLoginSuccess,
   initialMode,
+  fromSubdomain,
 }) => {
   const [authMode, setAuthMode] = useState<'password' | 'passkey' | 'recover' | 'enroll'>(initialMode ?? 'password');
   const [email, setEmail] = useState('');
@@ -83,7 +85,7 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
         if (!verified) return;
         setSuccessMessage('Authenticated. Transitioning to Sovereign OS...');
         setTimeout(() => {
-          onLoginSuccess('');
+          onLoginSuccess('', { homeverseHandle: result.homeverseHandle });
           onClose();
         }, 600);
       } else {
@@ -228,7 +230,11 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                 Owner Authentication
               </h2>
               <p className="text-xs text-zinc-400 font-mono">
-                @{handle}.itsyouonline.com
+                {handle
+                  ? `@${handle}.itsyouonline.com`
+                  : fromSubdomain
+                    ? `Signing in from @${fromSubdomain} → entering your Homeverse`
+                    : 'Sign in to enter your Homeverse'}
               </p>
             </div>
           </div>

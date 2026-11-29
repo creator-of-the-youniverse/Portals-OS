@@ -152,6 +152,21 @@ export default async function handler(req: any, res: any, deps: LoginHandlerDeps
     ipAddress: clientIp,
   });
 
+  // Resolve primary Homeverse handle so gateway Owner Sign-In can warp straight there
+  let homeverseHandle: string | undefined;
+  try {
+    const handleRows = await sql`
+      SELECT username FROM youniverse_identities
+      WHERE identity_id = ${targetIdentityId}
+      LIMIT 1
+    `;
+    if (Array.isArray(handleRows) && handleRows.length > 0 && handleRows[0]?.username) {
+      homeverseHandle = String(handleRows[0].username).toLowerCase().trim();
+    }
+  } catch {
+    // Non-fatal fallback for mock SQL runners
+  }
+
   // 5. Issue Set-Cookie header (HttpOnly, SameSite=Lax, Secure)
   if (typeof res.setHeader === "function") {
     res.setHeader("Set-Cookie", buildSessionCookieHeader(rawToken, req, 60 * 60 * 24 * 7));
@@ -161,5 +176,6 @@ export default async function handler(req: any, res: any, deps: LoginHandlerDeps
     success: true,
     message: "Authenticated successfully.",
     humanId: record.human.humanId,
+    ...(homeverseHandle ? { homeverseHandle } : {}),
   });
 }

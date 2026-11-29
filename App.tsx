@@ -81,6 +81,7 @@ const App: React.FC = () => {
   const [isSwitchingYouniverse, setIsSwitchingYouniverse] = useState<boolean>(false);
   const [ownerHasPassword, setOwnerHasPassword] = useState<boolean | null>(null);
   const [ownerLoginInitialMode, setOwnerLoginInitialMode] = useState<'password' | 'passkey' | 'recover' | 'enroll' | undefined>(undefined);
+  const [loginFromSubdomain, setLoginFromSubdomain] = useState<string | null>(null);
   const [resetNewPassword, setResetNewPassword] = useState<string>('');
   const [resetSubmitting, setResetSubmitting] = useState<boolean>(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -137,6 +138,24 @@ const App: React.FC = () => {
     setHandoffPending(false);
     setSubdomainOsActive(false);
     setOwnerGateChecked(true);
+  }, []);
+
+  // Open Owner Sign-In modal automatically when redirected from a standalone subdomain (?owner_login=1)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("owner_login") !== "1") return;
+    const from = (params.get("from") || "").trim().toLowerCase().replace(/^@+/, "");
+    setLoginFromSubdomain(from || null);
+    setOwnerLoginInitialMode("password");
+    setIsLoginModalOpen(true);
+
+    params.delete("owner_login");
+    params.delete("from");
+    const qs = params.toString();
+    const cleanUrl =
+      window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash;
+    window.history.replaceState({}, "", cleanUrl);
   }, []);
 
   useEffect(() => {
@@ -295,9 +314,15 @@ const App: React.FC = () => {
   }, [hydrateServerEntitlements, identity?.username]);
 
   const handleLoginSuccess = useCallback(
-    async (token: string) => {
+    async (token: string, meta?: { homeverseHandle?: string }) => {
       if (!identity?.username) {
         setIsLoginModalOpen(false);
+        if (meta?.homeverseHandle && typeof window !== "undefined") {
+          window.location.href = buildYouniverseDestinationUrl(
+            meta.homeverseHandle,
+            window.location.hostname
+          );
+        }
         return;
       }
       try {
@@ -820,6 +845,17 @@ const App: React.FC = () => {
                   >
                     The Youniverse · ItsYouOnline.com
                   </motion.p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginFromSubdomain(null);
+                      setOwnerLoginInitialMode("password");
+                      setIsLoginModalOpen(true);
+                    }}
+                    className="fixed bottom-6 right-6 z-30 rounded-full border border-white/15 bg-black/70 px-3.5 py-1.5 text-[11px] font-mono text-white/60 hover:text-cyan-300 hover:border-cyan-500/40 backdrop-blur-md transition-colors cursor-pointer"
+                  >
+                    Owner Sign In
+                  </button>
                 </motion.div>
               )}
 
@@ -993,6 +1029,13 @@ const App: React.FC = () => {
                 >
                   Public Page
                 </button>
+                <a
+                  href="https://itsyouonline.com"
+                  className="ml-1 rounded-md bg-white/10 px-2 py-0.5 text-[10px] text-cyan-200/80 hover:bg-white/20 hover:text-white transition-colors"
+                  title="Go to Portals Gateway"
+                >
+                  Portals
+                </a>
               </div>
             )}
 
@@ -1036,8 +1079,10 @@ const App: React.FC = () => {
         onClose={() => {
           setIsLoginModalOpen(false);
           setOwnerLoginInitialMode(undefined);
+          setLoginFromSubdomain(null);
         }}
         handle={identity?.username || ''}
+        fromSubdomain={loginFromSubdomain}
         onLoginSuccess={handleLoginSuccess}
         initialMode={ownerLoginInitialMode}
       />

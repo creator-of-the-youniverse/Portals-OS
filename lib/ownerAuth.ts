@@ -168,6 +168,7 @@ export interface PasswordSignInResult {
   status: number;
   errorMessage?: string;
   humanId?: string;
+  homeverseHandle?: string;
 }
 
 /**
@@ -206,6 +207,10 @@ export async function signInWithPassword(
         ok: true,
         status: res.status,
         humanId: data.humanId,
+        homeverseHandle:
+          typeof data.homeverseHandle === 'string' && data.homeverseHandle.trim()
+            ? data.homeverseHandle.trim().toLowerCase()
+            : undefined,
       };
     }
 

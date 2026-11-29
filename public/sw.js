@@ -1,5 +1,5 @@
 // Youniverse Sovereign Service Worker
-const CACHE_NAME = 'youniverse-sovereign-v2';
+const CACHE_NAME = 'youniverse-sovereign-v3';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -45,9 +45,13 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Strictly decline cross-origin requests and local /api/ proxy routes
-  // This allows Supabase, Stripe, audio streams, and third-party APIs to bypass SW caching completely
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  // Strictly bypass cross-origin requests, /api/ routes, Vite-hashed /assets/, and universal bridge script
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/assets/') ||
+    url.pathname === '/youniverse-bridge.js'
+  ) {
     return;
   }
 
@@ -69,7 +73,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static Assets (images, fonts, scripts, css): Stale-While-Revalidate
+  // Static shell assets: Stale-While-Revalidate
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)
@@ -84,12 +88,10 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => cachedResponse);
 
-      // Return cached response immediately if available
       if (cachedResponse) {
         return cachedResponse;
       }
 
-      // If no cache hit, wait for network fetch; if network also fails, return fallback Response instead of undefined
       return fetchPromise.then((networkRes) => {
         if (networkRes) return networkRes;
         return new Response(null, { status: 504, statusText: 'Gateway Timeout' });

@@ -26,6 +26,14 @@
             "headers": [
                 { "key": "Content-Type", "value": "application/manifest+json" }
             ]
+        },
+        {
+            "source": "/youniverse-bridge.js",
+            "headers": [
+                { "key": "Cache-Control", "value": "public, max-age=300" },
+                { "key": "Access-Control-Allow-Origin", "value": "*" },
+                { "key": "Content-Type", "value": "application/javascript" }
+            ]
         }
     ],
     "crons": [
