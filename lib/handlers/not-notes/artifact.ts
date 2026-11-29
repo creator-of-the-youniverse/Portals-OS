@@ -26,6 +26,7 @@ import { extractEntryCode } from "../../weaverProject.ts";
 import {
   archiveToBooksOs,
   buildWeaverBooksOsSnapshot,
+  listBooksOsArchives,
   type BooksOsArchiveResult,
   type BooksOsEntryType,
 } from "../../booksOsBridge.ts";
@@ -51,7 +52,9 @@ function resolveOperation(
         ? new Set(["POST", "PUT", "PATCH"])
         : forced === "create"
           ? new Set(["POST"])
-          : new Set(["POST", "PATCH"]);
+          : forced === "archive"
+            ? new Set(["GET", "POST", "PATCH"])
+            : new Set(["POST", "PATCH"]);
     if (!allowedMethods.has(method)) {
       return {
         ok: false,
@@ -128,7 +131,8 @@ export default async function handler(req: any, res: any, deps: any = {}) {
     rawAuthHeader.startsWith("Bearer ") &&
     rawAuthHeader.slice(7).trim().length > 0;
 
-  if (hasOriginHeader || !hasBearerAuth) {
+  const isReadMethod = String(req?.method ?? "").toUpperCase() === "GET";
+  if (!isReadMethod && (hasOriginHeader || !hasBearerAuth)) {
     const normalizedHeaders =
       !req?.headers?.origin && req?.headers?.Origin
         ? { ...req.headers, origin: req.headers.Origin }
@@ -198,6 +202,24 @@ export default async function handler(req: any, res: any, deps: any = {}) {
 
   try {
     const sql = deps.sql ?? neon(databaseUrl!);
+
+    // ── LIST AUTHENTICATED OWNER'S BOOKS OS ARCHIVES ────────────────────────
+    if (operation === "archive" && String(req?.method ?? "").toUpperCase() === "GET") {
+      const rawLimit = Number(req?.query?.limit ?? 15);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(Math.max(Math.trunc(rawLimit), 1), 50)
+        : 15;
+      const archives = await listBooksOsArchives(
+        auth.user.youniverseId,
+        { limit },
+        { sql, env: deps.env }
+      );
+      return res.status(200).json({
+        success: true,
+        archives,
+        count: archives.length,
+      });
+    }
 
     // ── SAVE REAL AGENT PWA DELIVERABLE TO NOTNOTES ─────────────────────────
     if (operation === "save_deliverable") {

@@ -606,6 +606,12 @@ app.post(
   (req, res) => unpublishWeaverWidgetHandler(req, res, { sql: localSql })
 );
 
+app.get(
+  "/api/not-notes/archive",
+  verifyLocalJwt,
+  (req, res) => archiveWeaverArtifactHandler(req, res, { sql: localSql })
+);
+
 app.post(
   "/api/not-notes/archive",
   verifyLocalJwt,

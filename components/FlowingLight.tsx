@@ -7,7 +7,11 @@ import { cn } from "@/lib/utils";
 import { registerBubbleCallback } from "./speechBubbleUtils";
 import { useDiagnosticObserver } from "@/hooks/useDiagnosticObserver";
 import { useBREStore } from "@/store/breStore";
-import { createAtomArchiveSession, type AtomArchiveSession } from "@/lib/atomArchiveObserver";
+import {
+    createAtomArchiveSession,
+    setActiveAtomSession,
+    type AtomArchiveSession,
+} from "@/lib/atomArchiveObserver";
 
 interface LightParticle {
     x: number;
@@ -61,8 +65,13 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     const lastChatTimeRef = useRef(0);
     const currentElementRef = useRef<HTMLElement | null>(null);
     const archiveSessionRef = useRef<AtomArchiveSession | null>(null);
-    if (enableArchiveObserver && !archiveSessionRef.current) {
-        archiveSessionRef.current = createAtomArchiveSession();
+    const desiredScope = (activeHandle || 'guest').trim().toLowerCase().replace(/^@+/, '') || 'guest';
+    if (
+        enableArchiveObserver &&
+        (!archiveSessionRef.current || archiveSessionRef.current.scopeKey !== desiredScope)
+    ) {
+        archiveSessionRef.current = createAtomArchiveSession({ scopeKey: desiredScope });
+        setActiveAtomSession(archiveSessionRef.current);
     }
     const activeHandleRef = useRef(activeHandle);
     activeHandleRef.current = activeHandle;
@@ -128,7 +137,10 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                         const { generateOneAiHint } = await import('../lib/oneai');
                         
                         // Show a thinking indicator? Not necessary if fast.
-                        const aiHint = await generateOneAiHint(context);
+                        const memoryContext = archiveSessionRef.current?.getMemoryContextSummary(
+                            activeHandleRef.current
+                        );
+                        const aiHint = await generateOneAiHint(context, memoryContext);
                         
                         explainedContextsRef.current.add(context);
                         // Prevent the cache from growing infinitely
@@ -211,7 +223,10 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                         return;
                     }
                     const { generateOneAiHint } = await import('../lib/oneai');
-                    const aiHint = await generateOneAiHint(context);
+                    const memoryContext = archiveSessionRef.current?.getMemoryContextSummary(
+                        activeHandleRef.current
+                    );
+                    const aiHint = await generateOneAiHint(context, memoryContext);
                     
                     explainedContextsRef.current.add(context);
                     if (explainedContextsRef.current.size > 50) {
@@ -302,7 +317,9 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
 
         const flushIfAuthorized = (force: boolean) => {
             if (!canArchiveRef.current) return;
-            void session.flush({
+            const currentSession = archiveSessionRef.current;
+            if (!currentSession) return;
+            void currentSession.flush({
                 force,
                 handle: activeHandleRef.current,
                 bre: alignmentRef.current,
@@ -356,6 +373,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
 
         if (canArchive) {
             session.resetAuthBackoff();
+            void session.hydrateFromArchive({ limit: 15 });
             void session.flush({
                 force: false,
                 handle: activeHandle,

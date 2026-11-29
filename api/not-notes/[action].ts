@@ -7,7 +7,7 @@
  *   - POST / PUT / PATCH /api/not-notes/update
  *   - POST / PATCH       /api/not-notes/publish
  *   - POST / PATCH       /api/not-notes/unpublish
- *   - POST / PATCH       /api/not-notes/archive
+ *   - GET  / POST / PATCH /api/not-notes/archive
  *   - GET                /api/not-notes/submissions
  */
 
