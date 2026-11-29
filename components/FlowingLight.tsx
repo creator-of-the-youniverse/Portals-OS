@@ -406,7 +406,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
             vy: Math.sin(angle) * speed,
             life: Math.random() * 60 + 30,
             maxLife: Math.random() * 60 + 30,
-            size: Math.random() * 3 + 1
+            size: (Math.random() * 3 + 1) * 0.5
         };
     }, [alignment.score]);
 
@@ -857,7 +857,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         // Draw fog effect (will invert based on background due to difference blend mode)
         // Fog color shifts based on alignment (Redish for Chaos, Blue/White for Order)
         // Note: Since we use difference blend mode, this is tricky, but size changes work well.
-        const fogSize = alignment.score < -20 ? 180 : 120;
+        const fogSize = alignment.score < -20 ? 45 : 30;
 
         const fogGradient = ctx.createRadialGradient(
             lightRef.current.x, lightRef.current.y, 0,
@@ -878,7 +878,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                 (particle.x - lightRef.current.x) ** 2 +
                 (particle.y - lightRef.current.y) ** 2
             );
-            const proximityAlpha = Math.max(0, 1 - distance / 100);
+            const proximityAlpha = Math.max(0, 1 - distance / 50);
 
             ctx.save();
             ctx.globalAlpha = alpha * proximityAlpha * 0.9;
@@ -893,7 +893,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         if (!lockTarget) {
             const coreGradient = ctx.createRadialGradient(
                 lightRef.current.x, lightRef.current.y, 0,
-                lightRef.current.x, lightRef.current.y, 15
+                lightRef.current.x, lightRef.current.y, 3.75
             );
             coreGradient.addColorStop(0, `rgba(255, 255, 255, ${1 * lightIntensity})`);
             coreGradient.addColorStop(0.5, `rgba(255, 255, 255, ${0.8 * lightIntensity})`);
@@ -902,7 +902,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
             ctx.save();
             ctx.fillStyle = coreGradient;
             ctx.beginPath();
-            ctx.arc(lightRef.current.x, lightRef.current.y, 10, 0, Math.PI * 2);
+            ctx.arc(lightRef.current.x, lightRef.current.y, 2.5, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
         }
