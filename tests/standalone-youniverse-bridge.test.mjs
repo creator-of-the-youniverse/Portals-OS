@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import test from "node:test";
 import passwordLoginHandler from "../lib/handlers/auth/password/login.ts";
+import { hashPassword } from "../lib/passwordAuth.ts";
 
 test("public/sw.js bumps cache name to v3 and bypasses /assets/ and /youniverse-bridge.js", async () => {
   const sw = await fs.readFile(new URL("../public/sw.js", import.meta.url), "utf8");
@@ -36,8 +37,33 @@ test("vercel.json serves /youniverse-bridge.js with CORS and short cache header"
 });
 
 test("password login returns homeverseHandle when resolved", async () => {
+  const hashed = await hashPassword("ValidPassword123!");
+  const nowIso = new Date().toISOString();
+
   const fakeSql = async (strings) => {
     const query = strings.join(" ");
+    if (query.includes("FROM human_continuity_identities")) {
+      return [
+        {
+          human_id: "human-1",
+          human_status: "active",
+          human_created_at: nowIso,
+          human_updated_at: nowIso,
+          subject_id: "subj-1",
+          provider_type: "password",
+          subject_identifier: "owner@example.com",
+          subject_status: "active",
+          verified_at: nowIso,
+          revoked_at: null,
+          subject_created_at: nowIso,
+          password_hash: hashed.passwordHash,
+          salt: hashed.salt,
+          algorithm: hashed.algorithm,
+          password_created_at: nowIso,
+          password_updated_at: nowIso,
+        },
+      ];
+    }
     if (query.includes("FROM human_youniverse_associations")) {
       return [{ identity_id: "id-trader-1" }];
     }
@@ -54,6 +80,7 @@ test("password login returns homeverseHandle when resolved", async () => {
     headers: {
       origin: "https://itsyouonline.com",
       "user-agent": "node-test",
+      "x-portals-request": "1",
     },
     body: {
       email: "owner@example.com",
@@ -74,11 +101,6 @@ test("password login returns homeverseHandle when resolved", async () => {
 
   await passwordLoginHandler(req, res, {
     sql: fakeSql,
-    verifyPassword: async () => true,
-    lookupAuthSubject: async () => ({
-      human: { humanId: "human-1", status: "active" },
-      authSubject: { id: "subj-1", passwordHash: "hashed", status: "active" },
-    }),
     createSession: async () => ({ rawToken: "session-raw-token" }),
   });
 
