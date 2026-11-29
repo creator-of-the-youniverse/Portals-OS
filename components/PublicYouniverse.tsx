@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Globe, Lock, ShieldCheck, Terminal, Cpu, ArrowUpRight } from 'lucide-react';
 import { GenesisBadge, GenesisRegistryModal } from './genesis';
 import WeaverSandbox from './weaver/WeaverSandbox';
+import SovereignBridgeOrb, { type OwnerHomeverseInfo } from './SovereignBridgeOrb';
 
 interface PublicYouniverseProps {
   handle: string;
@@ -31,6 +32,7 @@ interface PublicErrorState {
 
 export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYouniverseProps) {
   const [profile, setProfile] = useState<any>(null);
+  const [ownerHomeverse, setOwnerHomeverse] = useState<OwnerHomeverseInfo | null>(null);
   const [widgets, setWidgets] = useState<PublicWidget[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorState, setErrorState] = useState<PublicErrorState | null>(null);
@@ -48,6 +50,11 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
 
         if (res.ok && data?.success === true && data?.youniverse) {
           setProfile(data.youniverse);
+          setOwnerHomeverse(
+            data.ownerHomeverse && data.ownerHomeverse.handle
+              ? data.ownerHomeverse
+              : { handle: data.youniverse.handle, displayName: data.youniverse.displayName }
+          );
           setWidgets(Array.isArray(data.publicWidgets) ? data.publicWidgets : []);
           setErrorState(null);
         } else if (
@@ -274,6 +281,12 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
       <GenesisRegistryModal
         isOpen={isRegistryOpen}
         onClose={() => setIsRegistryOpen(false)}
+      />
+
+      <SovereignBridgeOrb
+        currentHandle={profile?.handle || handle}
+        ownerHomeverse={ownerHomeverse}
+        onOpenOwnerLogin={onOpenLoginModal}
       />
     </div>
   );

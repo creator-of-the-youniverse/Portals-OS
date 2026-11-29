@@ -179,6 +179,12 @@ const App: React.FC = () => {
       return;
     }
 
+    if (params.get("view") === "public") {
+      setSubdomainOsActive(false);
+      setOwnerGateChecked(true);
+      return;
+    }
+
     // ── Server-verified owner gate ──────────────────────────────────────────
     // Attempt to verify ownership via Bearer token or HttpOnly session cookie.
     // If the user is not the owner, fall through to the Public Youniverse view.

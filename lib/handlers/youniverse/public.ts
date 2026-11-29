@@ -11,6 +11,14 @@ function isUndefinedTableError(err: any): boolean {
   return err?.code === "42P01" || /relation .* does not exist/i.test(String(err?.message ?? ""));
 }
 
+function isMissingSchemaError(err: any): boolean {
+  return (
+    isUndefinedTableError(err) ||
+    err?.code === "42703" ||
+    /column .* does not exist/i.test(String(err?.message ?? ""))
+  );
+}
+
 /**
  * Fails closed unless `email_verified_at` is a non-empty valid timestamp.
  * Any null, undefined, empty string, malformed date, or non-date value is unverified.
@@ -86,6 +94,56 @@ export async function getPublishedWidgetsForIdentity(
   }
 }
 
+export interface OwnerHomeverseSummary {
+  handle: string;
+  displayName: string;
+}
+
+export async function getOwnerHomeverseForIdentity(
+  sql: any,
+  identityId: string
+): Promise<OwnerHomeverseSummary | null> {
+  if (!identityId) return null;
+
+  try {
+    const rows = await sql`
+      SELECT yi.username, yi.display_name
+      FROM human_youniverse_associations cur
+      JOIN human_youniverse_associations hv
+        ON hv.human_id = cur.human_id
+       AND hv.verification_status = 'verified'
+       AND hv.revoked_at IS NULL
+      JOIN youniverse_identities yi
+        ON yi.identity_id = hv.identity_id
+      WHERE cur.identity_id = ${identityId}
+        AND cur.role = 'owner'
+        AND cur.verification_status = 'verified'
+        AND cur.revoked_at IS NULL
+        AND yi.is_live = true
+        AND yi.email_verified_at IS NOT NULL
+      ORDER BY hv.is_homeverse DESC, hv.created_at ASC
+      LIMIT 1
+    `;
+
+    if (!Array.isArray(rows) || rows.length === 0 || !rows[0]?.username) {
+      return null;
+    }
+
+    const handle = String(rows[0].username).trim();
+    if (!handle) return null;
+
+    return {
+      handle,
+      displayName: String(rows[0].display_name || handle),
+    };
+  } catch (err: any) {
+    if (isMissingSchemaError(err)) {
+      return null;
+    }
+    throw err;
+  }
+}
+
 export default async function handler(req: any, res: any, deps: any = {}) {
   const method = String(req?.method ?? "").toUpperCase();
   if (method !== "GET" && method !== "POST") {
@@ -94,6 +152,9 @@ export default async function handler(req: any, res: any, deps: any = {}) {
       success: false,
       error: "method_not_allowed",
     });
+  }
+  if (method === "GET" && typeof res.setHeader === "function") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
   }
 
   // Support both Express req.params and Vercel req.query
@@ -245,10 +306,19 @@ export default async function handler(req: any, res: any, deps: any = {}) {
       ? await getPublishedWidgetsForIdentity(sql, String(youniverse.identity_id))
       : [];
 
+    const resolvedOwnerHomeverse = youniverse.identity_id
+      ? await getOwnerHomeverseForIdentity(sql, String(youniverse.identity_id))
+      : null;
+    const ownerHomeverse = resolvedOwnerHomeverse ?? {
+      handle: String(youniverse.username),
+      displayName: String(youniverse.display_name || youniverse.username),
+    };
+
     return res.status(200).json({
       success: true,
       youniverse: buildPublicYouniversePayload(youniverse, badges),
       publicWidgets,
+      ownerHomeverse,
     });
   } catch (error) {
     console.error("[YouniversePublic] Profile lookup failed:", error);
