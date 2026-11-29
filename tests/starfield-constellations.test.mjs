@@ -974,24 +974,71 @@ test("7. Constellation merge, link, and group drag transitions maintain exclusio
 });
 
 test("8. Secret sign-in gesture detectors (desktop left-hold + right-tap, mobile triple-tap @)", () => {
-  // Desktop chord detector
-  const chord = createDesktopSignInChordDetector();
-  // Right-click alone must not trigger or suppress context menu
-  assert.deepStrictEqual(chord.onMouseDown(2), { triggered: false, suppressContextMenu: false });
-  assert.deepStrictEqual(chord.onContextMenu(), { suppress: false });
+  // Desktop chord detector with 750ms release cooldown
+  const chord = createDesktopSignInChordDetector(750);
 
-  // Left-down then left-up before right-down must not trigger
-  assert.deepStrictEqual(chord.onMouseDown(0), { triggered: false, suppressContextMenu: false });
-  chord.onMouseUp(0);
-  assert.deepStrictEqual(chord.onMouseDown(2), { triggered: false, suppressContextMenu: false });
-  assert.deepStrictEqual(chord.onContextMenu(), { suppress: false });
+  // Plain standalone right-click (no left button held) must NOT trigger or suppress contextmenu
+  assert.deepStrictEqual(chord.onMouseDown(2, 2, 100), {
+    triggered: false,
+    suppressContextMenu: false,
+  });
+  assert.deepStrictEqual(chord.onContextMenu(0, 110), {
+    suppress: false,
+    suppressContextMenu: false,
+  });
 
-  // Left-down held while right-down tapped -> triggers and suppresses context menu once
-  assert.deepStrictEqual(chord.onMouseDown(0), { triggered: false, suppressContextMenu: false });
-  assert.deepStrictEqual(chord.onMouseDown(2), { triggered: true, suppressContextMenu: true });
-  assert.deepStrictEqual(chord.onContextMenu(), { suppress: true });
-  // Subsequent normal right-click is not suppressed
-  assert.deepStrictEqual(chord.onContextMenu(), { suppress: false });
+  // Left-down then left-up before right-down must not trigger or suppress
+  assert.deepStrictEqual(chord.onMouseDown(0, 1, 200), {
+    triggered: false,
+    suppressContextMenu: false,
+  });
+  chord.onMouseUp(0, 0);
+  assert.deepStrictEqual(chord.onMouseDown(2, 2, 250), {
+    triggered: false,
+    suppressContextMenu: false,
+  });
+  assert.deepStrictEqual(chord.onContextMenu(0, 260), {
+    suppress: false,
+    suppressContextMenu: false,
+  });
+
+  // Left-down held while right-down tapped at t=1000 -> triggers and suppresses contextmenu
+  // even across mouseup release events within the 750ms cooldown window
+  assert.deepStrictEqual(chord.onMouseDown(0, 1, 950), {
+    triggered: false,
+    suppressContextMenu: false,
+  });
+  assert.deepStrictEqual(chord.onMouseDown(2, 3, 1000), {
+    triggered: true,
+    suppressContextMenu: true,
+  });
+  chord.onMouseUp(0, 2);
+  chord.onMouseUp(2, 0);
+  assert.deepStrictEqual(chord.onContextMenu(0, 1150), {
+    suppress: true,
+    suppressContextMenu: true,
+  });
+  assert.deepStrictEqual(chord.onContextMenu(0, 1400), {
+    suppress: true,
+    suppressContextMenu: true,
+  });
+
+  // Once cooldown expires (t=1800), subsequent normal right-click is NOT suppressed
+  assert.deepStrictEqual(chord.onContextMenu(0, 1800), {
+    suppress: false,
+    suppressContextMenu: false,
+  });
+
+  // Direct e.buttons & 1 fallback works even if mousedown(0) happened outside window
+  chord.reset();
+  assert.deepStrictEqual(chord.onMouseDown(2, 3, 2000), {
+    triggered: true,
+    suppressContextMenu: true,
+  });
+  assert.deepStrictEqual(chord.onContextMenu(0, 2100), {
+    suppress: true,
+    suppressContextMenu: true,
+  });
 
   // Mobile triple-tap @ detector (3 taps within 600ms)
   const tapper = createTripleTapDetector(600, 3);

@@ -664,44 +664,59 @@ export function updateSingleStarOverride(
 }
 
 export interface DesktopSignInChordDetector {
-  onMouseDown(button: number): { triggered: boolean; suppressContextMenu: boolean };
-  onMouseUp(button: number): void;
-  onContextMenu(): { suppress: boolean };
+  onMouseDown(
+    button: number,
+    buttons?: number,
+    nowMs?: number
+  ): { triggered: boolean; suppressContextMenu: boolean };
+  onMouseUp(button: number, buttons?: number): void;
+  onContextMenu(
+    buttons?: number,
+    nowMs?: number
+  ): { suppress: boolean; suppressContextMenu: boolean };
   reset(): void;
 }
 
-export function createDesktopSignInChordDetector(): DesktopSignInChordDetector {
-  let leftHeld = false;
-  let suppressNextContextMenu = false;
+export function createDesktopSignInChordDetector(
+  cooldownMs = 750
+): DesktopSignInChordDetector {
+  let isLeftButtonDown = false;
+  let suppressContextMenuUntil = 0;
 
   return {
-    onMouseDown(button: number) {
+    onMouseDown(button: number, buttons?: number, nowMs: number = Date.now()) {
+      const leftActive =
+        isLeftButtonDown || (typeof buttons === "number" && (buttons & 1) === 1);
+
       if (button === 0) {
-        leftHeld = true;
+        isLeftButtonDown = true;
         return { triggered: false, suppressContextMenu: false };
       }
-      if (button === 2 && leftHeld) {
-        leftHeld = false;
-        suppressNextContextMenu = true;
+      if (button === 2 && leftActive) {
+        isLeftButtonDown = false;
+        suppressContextMenuUntil = nowMs + cooldownMs;
         return { triggered: true, suppressContextMenu: true };
       }
       return { triggered: false, suppressContextMenu: false };
     },
-    onMouseUp(button: number) {
-      if (button === 0) {
-        leftHeld = false;
+    onMouseUp(button: number, buttons?: number) {
+      if (button === 0 || (typeof buttons === "number" && (buttons & 1) === 0)) {
+        isLeftButtonDown = false;
       }
     },
-    onContextMenu() {
-      if (leftHeld || suppressNextContextMenu) {
-        suppressNextContextMenu = false;
-        return { suppress: true };
-      }
-      return { suppress: false };
+    onContextMenu(buttons?: number, nowMs: number = Date.now()) {
+      const shouldSuppress =
+        isLeftButtonDown ||
+        (typeof buttons === "number" && (buttons & 1) === 1) ||
+        nowMs <= suppressContextMenuUntil;
+      return {
+        suppress: shouldSuppress,
+        suppressContextMenu: shouldSuppress,
+      };
     },
     reset() {
-      leftHeld = false;
-      suppressNextContextMenu = false;
+      isLeftButtonDown = false;
+      suppressContextMenuUntil = 0;
     },
   };
 }

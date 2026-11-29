@@ -944,44 +944,52 @@ const App: React.FC = () => {
   const showProvisionalDesktop = onboarding.phase === 'EXPLORING' || onboarding.phase === 'VERIFIED';
   const isProvisionalOwner = onboarding.ownerRole === 'PROVISIONAL_OWNER' && !onboarding.isVerified;
 
+  const isLoginModalOpenRef = useRef<boolean>(false);
+  isLoginModalOpenRef.current = isLoginModalOpen;
+
   // Landing-page-only desktop secret sign-in chord:
   // Hold left mouse button (0) + tap right mouse button (2) anywhere on the landing page.
+  // Keep capture-phase listeners mounted across modal open so Windows/Chromium mouseup
+  // contextmenu events are still suppressed reliably.
   useEffect(() => {
-    if (!showGateway || isLoginModalOpen || typeof window === "undefined") return;
+    if (!showGateway || typeof window === "undefined") return;
     const detector = createDesktopSignInChordDetector();
 
     const onMouseDown = (e: MouseEvent) => {
-      const res = detector.onMouseDown(e.button);
+      if (isLoginModalOpenRef.current) return;
+      const res = detector.onMouseDown(e.button, e.buttons, Date.now());
       if (res.triggered) {
         e.preventDefault();
+        e.stopPropagation();
         setLoginFromSubdomain(null);
         setOwnerLoginInitialMode("password");
         setIsLoginModalOpen(true);
       }
     };
     const onMouseUp = (e: MouseEvent) => {
-      detector.onMouseUp(e.button);
+      detector.onMouseUp(e.button, e.buttons);
     };
     const onContextMenu = (e: MouseEvent) => {
-      if (detector.onContextMenu().suppress) {
+      if (detector.onContextMenu(e.buttons, Date.now()).suppressContextMenu) {
         e.preventDefault();
+        e.stopPropagation();
       }
     };
     const onBlur = () => detector.reset();
 
-    window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("mouseup", onMouseUp);
-    window.addEventListener("contextmenu", onContextMenu);
-    window.addEventListener("blur", onBlur);
+    window.addEventListener("mousedown", onMouseDown, { capture: true });
+    window.addEventListener("mouseup", onMouseUp, { capture: true });
+    window.addEventListener("contextmenu", onContextMenu, { capture: true });
+    window.addEventListener("blur", onBlur, { capture: true });
 
     return () => {
-      window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("mouseup", onMouseUp);
-      window.removeEventListener("contextmenu", onContextMenu);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("mousedown", onMouseDown, { capture: true });
+      window.removeEventListener("mouseup", onMouseUp, { capture: true });
+      window.removeEventListener("contextmenu", onContextMenu, { capture: true });
+      window.removeEventListener("blur", onBlur, { capture: true });
       detector.reset();
     };
-  }, [showGateway, isLoginModalOpen]);
+  }, [showGateway]);
 
   return (
     <>
