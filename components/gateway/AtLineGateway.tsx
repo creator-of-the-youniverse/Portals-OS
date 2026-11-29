@@ -116,7 +116,10 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({ onClaim, isLoading = fals
         className="flex flex-col items-center justify-center w-full relative z-20"
       >
         {/* Smaller, centered container */}
-        <div className="relative w-64 sm:w-72">
+        <div
+          className="relative w-64 sm:w-72"
+          data-atom="Type any @handle to enter or claim yours"
+        >
           
           {/* Background tracker for @ symbol */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none font-mono text-xl tracking-wide">

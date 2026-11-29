@@ -23,8 +23,8 @@ import { playRandomWelcomeMessage } from "./lib/audioUtils";
 import { motion, AnimatePresence } from "framer-motion";
 import { Analytics } from "@vercel/analytics/react";
 import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
-import { ClubRadioProvider } from "./contexts/ClubRadioContext";
 import YouuniverseRadioBar from "./components/YouuniverseRadioBar";
+import { FlowingLight } from "./components/FlowingLight";
 
 // First-Touch Onboarding System
 import AtLineGateway from "./components/gateway/AtLineGateway";
@@ -724,7 +724,7 @@ const App: React.FC = () => {
   const isProvisionalOwner = onboarding.ownerRole === 'PROVISIONAL_OWNER' && !onboarding.isVerified;
 
   return (
-    <ClubRadioProvider>
+    <>
       <AnimatePresence mode="sync">
         {/* Founding Angels dedicated routes */}
         {isFoundingAngelsSuccess ? (
@@ -847,6 +847,7 @@ const App: React.FC = () => {
                   </motion.p>
                   <button
                     type="button"
+                    data-atom="Sign in as Owner to enter your Homeverse"
                     onClick={() => {
                       setLoginFromSubdomain(null);
                       setOwnerLoginInitialMode("password");
@@ -856,6 +857,10 @@ const App: React.FC = () => {
                   >
                     Owner Sign In
                   </button>
+                  <FlowingLight
+                    className="fixed inset-0 z-10001 pointer-events-none bg-transparent"
+                    particleCount={typeof window !== "undefined" && window.innerWidth < 768 ? 40 : 80}
+                  />
                 </motion.div>
               )}
 
@@ -1134,7 +1139,7 @@ const App: React.FC = () => {
       {!(isFoundingAngelsSuccess || isFoundingAngelsCancel || isFoundingAngelsOffer || isGenesisRegistryRoute) && (
         <PwaInstallPrompt />
       )}
-    </ClubRadioProvider>
+    </>
   );
 };
 

@@ -50,3 +50,13 @@ test("bubble and OS window both embed CLUB_YOUNIVERSE_URL iframe and external fu
   // Bubble can also expand into the full Portals OS window
   assert.ok(bubbleSrc.includes('openWindow("clubYouniverse"'));
 });
+
+test("App.tsx does not mount ClubRadioProvider so Club Youniverse audio never plays on the @ landing page", async () => {
+  const appSrc = await fs.readFile(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.equal(appSrc.includes("ClubRadioProvider"), false);
+});
+
+test("App.tsx mounts Atom (FlowingLight) on the @ landing page", async () => {
+  const appSrc = await fs.readFile(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.ok(appSrc.includes("<FlowingLight"));
+});
