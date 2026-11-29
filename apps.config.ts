@@ -101,7 +101,8 @@ export const APPS_CONFIG: Record<BuiltInAppId, AppDefinition> = {
     name: "Club Youniverse",
     icon: Radio,
     component: lazy(() => import("./apps/ClubYouniverse")),
-    description: "The Voice of the Youniverse — live AI radio, voting, and the DJ booth.",
+    description:
+      "Club Youniverse PWA — live autonomous radio, stage, and community at clubyouniverse.itsyouonline.com.",
   },
   nexusCommand: {
     id: "nexusCommand" as BuiltInAppId,

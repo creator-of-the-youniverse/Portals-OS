@@ -120,7 +120,7 @@ function buildDialogueScript(handle: string): Record<OnboardingAct, DialogueLine
       {
         id: "e4",
         speaker: "ATOM",
-        text: "clubyouniverse.live: Our 24/7 autonomous frequency. No mainstream noise — just user-created, AI-generated tracks, live AI DJs, community leaderboards, contests, and live Youniverse Knews.",
+        text: "clubyouniverse.itsyouonline.com: Our 24/7 autonomous frequency. No mainstream noise — just user-created, AI-generated tracks, live AI DJs, community leaderboards, contests, and live Youniverse Knews.",
         delay: 7200,
         duration: 2400,
       },

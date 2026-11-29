@@ -1,241 +1,239 @@
 /**
- * @file YouuniverseRadioBar — The persistent voice of the Youniverse.
- * A glassmorphic radio widget that rides across all Portals-OS windows.
- * Backed by GlobalBroadcastManager / ClubRadioContext.
+ * @file YouuniverseRadioBar — Club Youniverse Floating Bubble & Expandable PWA Iframe.
+ *
+ * Renders a small, draggable on-screen bubble that expands inline into the live
+ * `clubyouniverse.itsyouonline.com` PWA iframe, can pop out into a full Portals OS
+ * window, and always links directly to the standalone full app address.
  */
 
-import React, { useEffect, useState, useRef, useCallback } from "react";
+import React, { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useClubRadio } from "../contexts/ClubRadioContext";
+import { Radio, Maximize2, Minimize2, ExternalLink, RotateCw, X } from "lucide-react";
 import { useKernel } from "../store/kernel";
+import {
+  CLUB_YOUNIVERSE_HOST,
+  CLUB_YOUNIVERSE_IFRAME_ALLOW,
+  CLUB_YOUNIVERSE_URL,
+} from "../lib/clubYouniverse";
 
-// Animated equalizer bars
-const EqBars: React.FC<{ isPlaying: boolean; volume: number }> = ({ isPlaying, volume }) => {
-  const bars = [0.4, 0.7, 1.0, 0.6, 0.85, 0.5, 0.9, 0.3];
-  return (
-    <div className="flex items-end gap-[2px] h-4 w-10">
-      {bars.map((h, i) => (
-        <motion.div
-          key={i}
-          className="w-[2px] rounded-full bg-gradient-to-t from-purple-600 to-cyan-400"
-          animate={isPlaying ? {
-            height: [`${8 * h * volume}px`, `${4 * h * volume}px`, `${12 * h * volume}px`, `${6 * h * volume}px`],
-          } : { height: "2px" }}
-          transition={{
-            duration: 0.6 + i * 0.07,
-            repeat: Infinity,
-            repeatType: "mirror",
-            ease: "easeInOut",
-            delay: i * 0.04,
-          }}
-          style={{ minHeight: "2px", maxHeight: "16px" }}
-        />
-      ))}
-    </div>
-  );
-};
-
-// Scrolling ticker text
-const TickerText: React.FC<{ text: string }> = ({ text }) => {
-  return (
-    <div className="overflow-hidden w-full">
-      <motion.div
-        key={text}
-        initial={{ x: "100%" }}
-        animate={{ x: "-100%" }}
-        transition={{ duration: 18, ease: "linear", repeat: Infinity }}
-        className="whitespace-nowrap text-[9px] font-mono font-semibold uppercase tracking-[0.15em] text-purple-300/80"
-      >
-        {text}
-      </motion.div>
-    </div>
-  );
-};
-
-export const YouuniverseRadioBar: React.FC<{ onEnterClub?: () => void }> = ({ onEnterClub }) => {
-  const radio = useClubRadio();
+export const YouuniverseRadioBar: React.FC<{ onEnterClub?: () => void }> = ({
+  onEnterClub,
+}) => {
   const openWindow = useKernel((s) => s.openWindow);
+  const isVisible = useKernel((s) => s.isRadioWidgetVisible);
+  const setVisible = useKernel((s) => s.setRadioWidgetVisible);
+
   const [expanded, setExpanded] = useState(false);
-  const [localVolume, setLocalVolume] = useState(radio?.volume ?? 0.6);
-  const [showVolumeSlider, setShowVolumeSlider] = useState(false);
-  const sliderTimeout = useRef<number | null>(null);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
+  const [iframeKey, setIframeKey] = useState(0);
 
-  // Sync volume from global state
+  const wasDraggedRef = useRef(false);
+  const dragResetTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
-    if (radio?.volume !== undefined) setLocalVolume(radio.volume);
-  }, [radio?.volume]);
+    return () => {
+      if (dragResetTimerRef.current !== null) {
+        window.clearTimeout(dragResetTimerRef.current);
+      }
+    };
+  }, []);
 
-  const handleVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const vol = parseFloat(e.target.value);
-    setLocalVolume(vol);
-    radio?.setVolume(vol);
-  }, [radio]);
+  const handleDragStart = useCallback(() => {
+    wasDraggedRef.current = true;
+    if (dragResetTimerRef.current !== null) {
+      window.clearTimeout(dragResetTimerRef.current);
+    }
+  }, []);
 
-  const handleEnterClub = useCallback(() => {
+  const handleDragEnd = useCallback(() => {
+    dragResetTimerRef.current = window.setTimeout(() => {
+      wasDraggedRef.current = false;
+    }, 120);
+  }, []);
+
+  const handleOpenOsWindow = useCallback(() => {
+    setExpanded(false);
     if (onEnterClub) {
       onEnterClub();
     } else {
-      // Open Club Youniverse as a Portals window
-      openWindow("clubYouniverse" as any, { width: 900, height: 650 });
+      openWindow("clubYouniverse" as any, { width: 1040, height: 720 });
     }
   }, [onEnterClub, openWindow]);
 
-  const showVolume = () => {
-    setShowVolumeSlider(true);
-    if (sliderTimeout.current) clearTimeout(sliderTimeout.current);
-    sliderTimeout.current = window.setTimeout(() => setShowVolumeSlider(false), 3000);
-  };
+  const handleReloadIframe = useCallback(() => {
+    setIframeLoaded(false);
+    setIframeKey((k) => k + 1);
+  }, []);
 
-  const isVisible = useKernel((s) => s.isRadioWidgetVisible);
-  const setVisible = useKernel((s) => s.setRadioWidgetVisible);
-  const constraintsRef = useRef(null);
-
-  if (!radio || !isVisible) return null;
-
-  const { nowPlaying, isPlaying, isMuted, togglePlay, setMuted, tickerText, djBanter } = radio;
-
-  const displayTitle = nowPlaying?.title || "Club Youniverse";
-  const displayArtist = nowPlaying?.artistName || "The Voice of the Youniverse";
-  const isPaused = !isPlaying || isMuted;
+  if (!isVisible) return null;
 
   return (
     <motion.div
       drag
       dragMomentum={false}
-      initial={{ x: -80, opacity: 0 }}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      initial={{ x: -60, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
-      transition={{ delay: 2, duration: 0.8, ease: "easeOut" }}
-      className="fixed bottom-6 left-4 z-50 select-none cursor-move"
+      transition={{ delay: 0.6, duration: 0.5, ease: "easeOut" }}
+      className="fixed bottom-6 left-4 z-50 select-none"
       style={{ pointerEvents: "auto", touchAction: "none" }}
     >
-      <div
-        className={`
-          relative flex flex-col rounded-2xl border overflow-hidden
-          bg-black/80 backdrop-blur-2xl
-          border-purple-500/20 shadow-[0_0_40px_rgba(168,85,247,0.15),0_4px_24px_rgba(0,0,0,0.6)]
-          transition-[width] duration-300
-          ${expanded ? "w-72" : "w-56"}
-        `}
-      >
-        {/* Top bar with close button and live indicator */}
-        <div className="absolute top-2 right-2 flex items-center gap-2 z-10">
-          <div className="flex items-center gap-1">
-            <span className={`h-1.5 w-1.5 rounded-full ${radio.isConfigured ? "bg-purple-400 animate-pulse" : "bg-zinc-500"}`} />
-            <span className="text-[7px] font-mono font-bold uppercase tracking-[0.2em] text-purple-400/70">
-              {radio.isConfigured ? "Live" : "Standby"}
-            </span>
-          </div>
-          <button 
-            onClick={(e) => { e.stopPropagation(); setVisible(false); }}
-            className="w-4 h-4 rounded-full bg-white/5 hover:bg-red-500/50 text-white/50 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-            title="Close Radio"
-          >
-            <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
-        {/* Main row */}
-        <div className="flex items-center gap-2.5 p-3 pr-16 pt-5">
-          {/* Waveform / play button */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              if (isMuted) setMuted(false);
-              else togglePlay();
+      <AnimatePresence mode="wait">
+        {!expanded ? (
+          /* ── COLLAPSED: Small On-Screen Floating Bubble ── */
+          <motion.button
+            key="club-bubble"
+            type="button"
+            initial={{ scale: 0.85, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.85, opacity: 0 }}
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.96 }}
+            onClick={() => {
+              if (wasDraggedRef.current) return;
+              setIframeLoaded(false);
+              setExpanded(true);
             }}
-            className="relative flex-none w-9 h-9 rounded-xl bg-purple-600/20 border border-purple-500/30 flex items-center justify-center hover:bg-purple-600/40 transition-colors group cursor-pointer"
-            title={isPaused ? "Play" : "Mute"}
+            title="Club Youniverse — Click to expand PWA"
+            aria-label="Open Club Youniverse PWA bubble"
+            className="group relative flex h-12 w-12 items-center justify-center rounded-full border border-purple-500/40 bg-black/85 backdrop-blur-2xl shadow-[0_0_28px_rgba(168,85,247,0.35),0_4px_18px_rgba(0,0,0,0.65)] hover:border-cyan-400/60 transition-colors cursor-pointer"
           >
-            <AnimatePresence mode="wait">
-              {isPaused ? (
-                <motion.div key="play" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }}>
-                  <svg className="w-3.5 h-3.5 text-purple-300 ml-0.5" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                </motion.div>
-              ) : (
-                <motion.div key="eq" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }}>
-                  <EqBars isPlaying={true} volume={localVolume} />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </button>
+            <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-purple-600/20 via-transparent to-cyan-500/20 opacity-80 group-hover:opacity-100 transition-opacity" />
+            <Radio className="relative z-10 h-5 w-5 text-purple-300 group-hover:text-cyan-300 transition-colors" />
+            <span className="absolute -top-0.5 -right-0.5 flex h-3 w-3">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-75" />
+              <span className="relative inline-flex h-3 w-3 rounded-full bg-gradient-to-r from-purple-400 to-cyan-400 border border-black" />
+            </span>
+          </motion.button>
+        ) : (
+          /* ── EXPANDED: Inline PWA Iframe Drawer ── */
+          <motion.div
+            key="club-panel"
+            initial={{ scale: 0.92, opacity: 0, y: 12 }}
+            animate={{ scale: 1, opacity: 1, y: 0 }}
+            exit={{ scale: 0.92, opacity: 0, y: 12 }}
+            transition={{ duration: 0.22, ease: "easeOut" }}
+            className="flex flex-col w-[390px] max-w-[92vw] h-[540px] max-h-[75vh] rounded-2xl border border-purple-500/30 bg-zinc-950/95 backdrop-blur-2xl shadow-[0_0_50px_rgba(168,85,247,0.28),0_12px_36px_rgba(0,0,0,0.8)] overflow-hidden"
+          >
+            {/* Header / Drag Handle */}
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-black/60 cursor-move">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="h-2 w-2 rounded-full bg-gradient-to-r from-purple-400 to-cyan-400 animate-pulse flex-none" />
+                <span className="text-xs font-bold tracking-wide text-white truncate">
+                  Club Youniverse
+                </span>
+              </div>
 
-          {/* Song info */}
-          <div className="flex-1 min-w-0">
-            <div className="text-[10px] font-bold text-white truncate leading-tight pointer-events-none">{displayTitle}</div>
-            <div className="text-[9px] text-purple-300/70 truncate font-mono pointer-events-none">{displayArtist}</div>
-          </div>
-        </div>
-
-        {/* Ticker */}
-        <div className="border-t border-purple-500/10 px-3 py-1.5 bg-purple-950/20 pointer-events-none">
-          <TickerText text={tickerText || djBanter || "CLUB YOUNIVERSE — THE VOICE OF THE YOUNIVERSE"} />
-        </div>
-
-        {/* Expanded controls */}
-        <AnimatePresence>
-          {expanded && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="border-t border-purple-500/10 overflow-hidden"
-            >
-              <div className="p-3 flex flex-col gap-2 cursor-default">
-                {/* Volume slider */}
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); setMuted(!isMuted); }}
-                    className="flex-none text-purple-400 hover:text-white transition-colors cursor-pointer"
-                  >
-                    {isMuted || localVolume === 0 ? (
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
-                    ) : (
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
-                    )}
-                  </button>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={isMuted ? 0 : localVolume}
-                    onChange={handleVolumeChange}
-                    className="flex-1 h-1 appearance-none bg-purple-900/60 rounded-full cursor-pointer accent-purple-500"
-                    onPointerDown={(e) => e.stopPropagation()} // Prevent drag on slider
-                  />
-                  <span className="text-[8px] font-mono text-purple-400/60 w-6 text-right">
-                    {Math.round((isMuted ? 0 : localVolume) * 100)}
-                  </span>
-                </div>
-
-                {/* Enter Club button */}
+              <div
+                className="flex items-center gap-1 flex-none"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
                 <button
-                  onClick={(e) => { e.stopPropagation(); handleEnterClub(); }}
-                  className="w-full py-1.5 rounded-lg bg-gradient-to-r from-purple-700 to-cyan-700 text-[9px] font-black uppercase tracking-[0.2em] text-white hover:from-purple-600 hover:to-cyan-600 transition-all shadow-[0_0_16px_rgba(168,85,247,0.3)] cursor-pointer"
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleReloadIframe();
+                  }}
+                  title="Reload Club Youniverse"
+                  className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 >
-                  Enter Club Youniverse →
+                  <RotateCw className="h-3.5 w-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenOsWindow();
+                  }}
+                  title="Open in Portals OS window"
+                  className="p-1.5 rounded-lg text-white/50 hover:text-cyan-300 hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
+
+                <a
+                  href={CLUB_YOUNIVERSE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  title={`Open full app (${CLUB_YOUNIVERSE_HOST})`}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-gradient-to-r from-purple-600/80 to-cyan-600/80 hover:from-purple-500 hover:to-cyan-500 text-[10px] font-bold uppercase tracking-wider text-white transition-all"
+                >
+                  <span>Full App</span>
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpanded(false);
+                  }}
+                  title="Minimize to bubble"
+                  className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <Minimize2 className="h-3.5 w-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpanded(false);
+                    setVisible(false);
+                  }}
+                  title="Hide Club Youniverse bubble"
+                  className="p-1.5 rounded-lg text-white/40 hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
 
-        {/* Expand toggle */}
-        <button
-          onClick={(e) => { e.stopPropagation(); setExpanded(e => !e); }}
-          className="absolute bottom-1 right-2 p-1 text-purple-500/40 hover:text-purple-400 transition-colors cursor-pointer z-10"
-          title={expanded ? "Collapse" : "Expand"}
-        >
-          <svg className={`w-3 h-3 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M19 9l-7 7-7-7" />
-          </svg>
-        </button>
-      </div>
+            {/* Live PWA Iframe Viewport */}
+            <div
+              className="relative flex-1 bg-zinc-950"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {!iframeLoaded && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-zinc-950 gap-3">
+                  <div className="h-9 w-9 rounded-full border-2 border-purple-500/30 border-t-cyan-400 animate-spin" />
+                  <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-purple-300/70">
+                    Loading {CLUB_YOUNIVERSE_HOST}...
+                  </span>
+                </div>
+              )}
+              <iframe
+                key={iframeKey}
+                src={CLUB_YOUNIVERSE_URL}
+                allow={CLUB_YOUNIVERSE_IFRAME_ALLOW}
+                title="Club Youniverse PWA"
+                onLoad={() => setIframeLoaded(true)}
+                className="h-full w-full border-0 bg-zinc-950"
+              />
+            </div>
+
+            {/* Footer Link to Full App Address */}
+            <div
+              className="flex items-center justify-between px-3 py-1.5 border-t border-white/10 bg-black/70 text-[10px] font-mono"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <span className="text-white/40">Standalone PWA</span>
+              <a
+                href={CLUB_YOUNIVERSE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+              >
+                <span>{CLUB_YOUNIVERSE_HOST}</span>
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

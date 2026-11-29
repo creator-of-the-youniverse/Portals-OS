@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { AppProps } from "../types";
 import { Brain, HardDrive, Shield, Radio, MessageSquare, ExternalLink } from "lucide-react";
 import { motion } from "framer-motion";
+import { CLUB_YOUNIVERSE_URL } from "../lib/clubYouniverse";
 
 const OneAIApp: React.FC<AppProps> = () => {
   const [messages, setMessages] = useState([
@@ -104,7 +105,7 @@ const OneAIApp: React.FC<AppProps> = () => {
           <div className="flex-1">
             <h3 className="text-xs font-bold tracking-[0.2em] uppercase text-white/40 mb-3">Live Connection</h3>
             <a 
-              href="https://clubyouniverse.live"
+              href={CLUB_YOUNIVERSE_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="group relative flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 hover:border-cyan-500/40 transition-all overflow-hidden"

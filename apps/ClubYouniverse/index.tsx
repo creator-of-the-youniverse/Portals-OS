@@ -1,19 +1,18 @@
 /**
  * @file ClubYouniverse — Portals-OS App
- * Embeds Club Youniverse as a first-class Portals-OS window app.
- * 
- * Architecture:
- *  - Uses an iframe pointing to clubyouniverse.live for the full experience
- *  - Falls back to a minimal native Sidewalk view if the iframe is blocked
- *  - Bridges Portals kernel events to the Club via postMessage
+ * Embeds the standalone Club Youniverse PWA (`https://clubyouniverse.itsyouonline.com`)
+ * inside a resizable Portals-OS window with direct 1-click launch to the full app address.
  */
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useClubRadio } from "../../contexts/ClubRadioContext";
-import { Radio as Music, Volume2, VolumeX, ExternalLink, Wifi, WifiOff } from "lucide-react";
+import { Radio, ExternalLink, RotateCw, AlertCircle } from "lucide-react";
+import {
+  CLUB_YOUNIVERSE_HOST,
+  CLUB_YOUNIVERSE_IFRAME_ALLOW,
+  CLUB_YOUNIVERSE_URL,
+} from "../../lib/clubYouniverse";
 
-// Animated waveform for loading state
 const WaveformLoader: React.FC = () => (
   <div className="flex items-end gap-1 h-8">
     {[0.4, 0.7, 1.0, 0.8, 0.6, 0.9, 0.5, 0.75, 0.45, 0.85].map((h, i) => (
@@ -21,7 +20,13 @@ const WaveformLoader: React.FC = () => (
         key={i}
         className="w-1 rounded-full bg-gradient-to-t from-purple-700 to-cyan-400"
         animate={{ height: [`${32 * h}px`, `${10 * h}px`, `${28 * h}px`] }}
-        transition={{ duration: 0.8 + i * 0.05, repeat: Infinity, repeatType: "mirror", ease: "easeInOut", delay: i * 0.06 }}
+        transition={{
+          duration: 0.8 + i * 0.05,
+          repeat: Infinity,
+          repeatType: "mirror",
+          ease: "easeInOut",
+          delay: i * 0.06,
+        }}
         style={{ minHeight: "4px" }}
       />
     ))}
@@ -29,224 +34,156 @@ const WaveformLoader: React.FC = () => (
 );
 
 interface ClubYouniverseProps {
-  metadata?: any;
+  metadata?: unknown;
 }
 
 const ClubYouniverse: React.FC<ClubYouniverseProps> = () => {
-  const radio = useClubRadio();
-  const iframeRef = useRef<HTMLIFrameElement>(null);
   const [iframeState, setIframeState] = useState<"loading" | "loaded" | "error">("loading");
-  const [useEmbedded, setUseEmbedded] = useState(true);
+  const [iframeKey, setIframeKey] = useState(0);
+  const [showSlowHint, setShowSlowHint] = useState(false);
 
-  // Try iframe first; fall back to embedded native view after 8s
   useEffect(() => {
-    const timeout = setTimeout(() => {
-      if (iframeState === "loading") {
-        console.warn("[ClubYouniverse] iframe timeout — switching to embedded view");
-        setUseEmbedded(true);
-      }
-    }, 8000);
-    return () => clearTimeout(timeout);
-  }, [iframeState]);
+    if (iframeState !== "loading") {
+      setShowSlowHint(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowSlowHint(true);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [iframeState, iframeKey]);
 
-  const handleIframeLoad = () => setIframeState("loaded");
-  const handleIframeError = () => { setIframeState("error"); setUseEmbedded(true); };
+  const handleReload = useCallback(() => {
+    setIframeState("loading");
+    setShowSlowHint(false);
+    setIframeKey((k) => k + 1);
+  }, []);
 
-  if (!radio) {
-    return (
-      <div className="h-full flex items-center justify-center bg-zinc-950">
-        <div className="text-center text-white/40">
-          <Music className="mx-auto mb-3 h-8 w-8" />
-          <p className="text-sm">Initializing Club Youniverse...</p>
-        </div>
-      </div>
-    );
-  }
-
-  const { nowPlaying, isPlaying, isMuted, togglePlay, setMuted, volume, setVolume, djBanter, tickerText } = radio;
-
-  // ── EMBEDDED NATIVE VIEW (fallback / direct) ──
-  if (useEmbedded) {
-    return (
-      <div className="h-full w-full flex flex-col bg-zinc-950 text-white overflow-hidden relative">
-        {/* Ambient art background */}
-        {nowPlaying?.coverArtUrl && (
-          <div className="absolute inset-0 opacity-15 pointer-events-none">
-            <img src={nowPlaying.coverArtUrl} className="w-full h-full object-cover" alt="" />
-            <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/60 to-zinc-950" />
-          </div>
-        )}
-
-        {/* Header */}
-        <div className="relative z-10 flex items-center justify-between px-5 pt-5 pb-3 border-b border-white/5">
-          <div>
-            <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-purple-400/80 mb-1">Club Youniverse</div>
-            <div className="text-lg font-black text-white">The Voice of the Youniverse</div>
-          </div>
-          <a
-            href="https://clubyouniverse.live"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 text-[10px] text-white/50 hover:text-white hover:border-purple-500/40 transition-all"
-          >
-            <ExternalLink className="h-3 w-3" />
-            Full Site
-          </a>
-        </div>
-
-        {/* Now Playing */}
-        <div className="relative z-10 flex flex-col items-center justify-center flex-1 px-6 py-8 text-center">
-          {/* Cover art */}
-          <div className="relative mb-6">
-            <div className="w-40 h-40 rounded-2xl overflow-hidden border border-white/10 shadow-[0_0_60px_rgba(168,85,247,0.3)]">
-              {nowPlaying?.coverArtUrl ? (
-                <img src={nowPlaying.coverArtUrl} className="w-full h-full object-cover" alt={nowPlaying.title} />
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-purple-900 to-zinc-900 flex items-center justify-center">
-                  <Music className="h-12 w-12 text-purple-400/40" />
-                </div>
-              )}
-            </div>
-            {isPlaying && !isMuted && (
-              <motion.div
-                className="absolute -inset-2 rounded-3xl border border-purple-500/30"
-                animate={{ scale: [1, 1.04, 1], opacity: [0.4, 0.8, 0.4] }}
-                transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-              />
-            )}
-          </div>
-
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={nowPlaying?.id || "idle"}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="mb-2"
-            >
-              <div className="text-xl font-black text-white mb-1">
-                {nowPlaying?.title || "Tuning in..."}
-              </div>
-              <div className="text-sm text-purple-300/70 font-mono">
-                {nowPlaying?.artistName || "Club Youniverse"}
-              </div>
-              {nowPlaying?.stars && (
-                <div className="mt-1 text-xs text-yellow-400/60">
-                  {"★".repeat(Math.round(nowPlaying.stars / 2))} {nowPlaying.stars.toFixed(1)} / 10
-                </div>
-              )}
-            </motion.div>
-          </AnimatePresence>
-
-          {/* Playback controls */}
-          <div className="flex items-center gap-4 mt-4">
-            <button
-              onClick={() => setMuted(!isMuted)}
-              className="p-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white hover:border-purple-500/40 transition-all"
-            >
-              {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </button>
-
-            <button
-              onClick={togglePlay}
-              className="w-14 h-14 rounded-2xl bg-gradient-to-br from-purple-600 to-cyan-600 shadow-[0_0_30px_rgba(168,85,247,0.4)] flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
-            >
-              {isPlaying && !isMuted ? (
-                <svg className="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
-                </svg>
-              ) : (
-                <svg className="w-5 h-5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M8 5v14l11-7z"/>
-                </svg>
-              )}
-            </button>
-
-            {/* Volume slider */}
-            <div className="flex items-center gap-1.5">
-              <input
-                type="range" min="0" max="1" step="0.05"
-                value={isMuted ? 0 : volume}
-                onChange={(e) => setVolume(parseFloat(e.target.value))}
-                className="w-16 h-1 appearance-none bg-purple-900/60 rounded-full cursor-pointer accent-purple-500"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* DJ Banter */}
-        {djBanter && (
-          <div className="relative z-10 px-5 py-3 border-t border-white/5 bg-black/20">
-            <div className="text-[9px] font-mono uppercase tracking-[0.15em] text-purple-400/50 mb-0.5">DJ Line</div>
-            <div className="text-[11px] text-white/70 font-medium italic leading-snug line-clamp-2">{djBanter}</div>
-          </div>
-        )}
-
-        {/* Ticker */}
-        <div className="relative z-10 px-5 py-2 bg-black/40 border-t border-purple-500/10 overflow-hidden">
-          <motion.div
-            key={tickerText}
-            initial={{ x: "100%" }}
-            animate={{ x: "-100%" }}
-            transition={{ duration: 20, ease: "linear", repeat: Infinity }}
-            className="whitespace-nowrap text-[8px] font-mono font-semibold uppercase tracking-[0.15em] text-purple-300/60"
-          >
-            {tickerText}
-          </motion.div>
-        </div>
-
-        {/* Link to full club */}
-        <div className="relative z-10 flex items-center justify-center py-3 border-t border-white/5">
-          <a
-            href="https://clubyouniverse.live/club"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-purple-700 to-cyan-700 text-[10px] font-black uppercase tracking-[0.15em] text-white hover:from-purple-600 hover:to-cyan-600 transition-all shadow-[0_0_20px_rgba(168,85,247,0.3)]"
-          >
-            <Wifi className="h-3 w-3" />
-            Enter the Club (Full Experience)
-          </a>
-        </div>
-      </div>
-    );
-  }
-
-  // ── IFRAME VIEW (primary) ──
   return (
-    <div className="h-full w-full relative bg-zinc-950 flex flex-col">
-      {/* Loading overlay */}
-      <AnimatePresence>
-        {iframeState === "loading" && (
-          <motion.div
-            initial={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-zinc-950"
-          >
-            <WaveformLoader />
-            <p className="mt-5 text-xs font-mono uppercase tracking-[0.2em] text-purple-300/60 animate-pulse">
-              Connecting to Club Youniverse...
-            </p>
-            <button
-              onClick={() => setUseEmbedded(true)}
-              className="mt-4 text-[9px] text-white/20 hover:text-white/50 transition-colors"
-            >
-              Use embedded view instead
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <div className="h-full w-full flex flex-col bg-zinc-950 text-white overflow-hidden">
+      {/* Top App Bar */}
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-white/10 bg-black/70 backdrop-blur-md">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-purple-600/30 to-cyan-600/30 border border-purple-500/40 flex items-center justify-center flex-none">
+            <Radio className="h-3.5 w-3.5 text-purple-300" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-white leading-tight truncate">
+              Club Youniverse
+            </div>
+            <div className="text-[10px] font-mono text-purple-300/70 truncate">
+              {CLUB_YOUNIVERSE_HOST}
+            </div>
+          </div>
+        </div>
 
-      {/* Iframe */}
-      <iframe
-        ref={iframeRef}
-        src="https://clubyouniverse.live"
-        className="flex-1 w-full border-none"
-        onLoad={handleIframeLoad}
-        onError={handleIframeError}
-        allow="autoplay; fullscreen; microphone"
-        title="Club Youniverse"
-        style={{ opacity: iframeState === "loaded" ? 1 : 0, transition: "opacity 0.5s" }}
-      />
+        <div className="flex items-center gap-2 flex-none">
+          <button
+            type="button"
+            onClick={handleReload}
+            title="Reload embedded PWA"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[11px] text-white/70 hover:text-white hover:border-purple-500/40 transition-colors cursor-pointer"
+          >
+            <RotateCw className="h-3 w-3" />
+            <span className="hidden sm:inline">Reload</span>
+          </button>
+
+          <a
+            href={CLUB_YOUNIVERSE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-[11px] font-bold tracking-wide text-white shadow-[0_0_20px_rgba(168,85,247,0.3)] transition-all"
+          >
+            <span>Open Full App</span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </div>
+
+      {/* Main Viewport */}
+      <div className="relative flex-1 w-full bg-zinc-950">
+        {iframeState === "error" ? (
+          <div className="h-full w-full flex flex-col items-center justify-center px-6 text-center gap-4">
+            <div className="h-12 w-12 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center">
+              <AlertCircle className="h-6 w-6 text-purple-300" />
+            </div>
+            <div className="max-w-sm">
+              <h3 className="text-base font-bold text-white mb-1">
+                Club Youniverse Standalone App
+              </h3>
+              <p className="text-xs text-white/60 leading-relaxed">
+                Could not embed the live frame here. Open the full standalone PWA directly at{" "}
+                <span className="text-cyan-300 font-mono">{CLUB_YOUNIVERSE_HOST}</span>.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <a
+                href={CLUB_YOUNIVERSE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-600 text-xs font-bold uppercase tracking-wider text-white hover:from-purple-500 hover:to-cyan-500 transition-all shadow-[0_0_24px_rgba(168,85,247,0.35)]"
+              >
+                <span>Open {CLUB_YOUNIVERSE_HOST}</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={handleReload}
+                className="px-4 py-2.5 rounded-xl border border-white/15 bg-white/5 text-xs text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                Retry Embedded View
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <AnimatePresence>
+              {iframeState === "loading" && (
+                <motion.div
+                  initial={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-zinc-950 gap-4 px-6 text-center"
+                >
+                  <WaveformLoader />
+                  <p className="text-xs font-mono uppercase tracking-[0.2em] text-purple-300/70 animate-pulse">
+                    Connecting to {CLUB_YOUNIVERSE_HOST}...
+                  </p>
+                  {showSlowHint && (
+                    <div className="flex flex-col items-center gap-2 mt-2">
+                      <p className="text-[11px] text-white/40">
+                        Taking a moment? Jump straight to the standalone app:
+                      </p>
+                      <a
+                        href={CLUB_YOUNIVERSE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 transition-colors"
+                      >
+                        <span>Open {CLUB_YOUNIVERSE_HOST}</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <iframe
+              key={iframeKey}
+              src={CLUB_YOUNIVERSE_URL}
+              allow={CLUB_YOUNIVERSE_IFRAME_ALLOW}
+              title="Club Youniverse"
+              onLoad={() => setIframeState("loaded")}
+              onError={() => setIframeState("error")}
+              className="h-full w-full border-0 bg-zinc-950"
+              style={{
+                opacity: iframeState === "loaded" ? 1 : 0,
+                transition: "opacity 0.4s ease",
+              }}
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 };
