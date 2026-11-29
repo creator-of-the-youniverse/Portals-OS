@@ -46,6 +46,7 @@ import {
   isTrustedAgentIframeSrc,
   validatePortalWindowMessage,
 } from "./lib/windowMessageSecurity";
+import { buildYouniverseDestinationUrl } from "./lib/emailInboxLinks";
 
 const App: React.FC = () => {
   const windows = useKernel((state) => state.windows);
@@ -877,6 +878,15 @@ const App: React.FC = () => {
                   handle={onboarding.handle}
                   isVerified={onboarding.isVerified}
                   onDismiss={() => setOnboardingPhase('GATEWAY')}
+                  onVerified={() => {
+                    upgradeToVerified();
+                    if (onboarding.handle) {
+                      window.location.href = buildYouniverseDestinationUrl(
+                        onboarding.handle,
+                        window.location.hostname
+                      );
+                    }
+                  }}
                 />
               ) : (
                 <div className="text-emerald-400 font-mono mb-4 text-center mt-8">

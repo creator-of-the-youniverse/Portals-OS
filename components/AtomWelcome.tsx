@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Atom, ArrowRight, Rocket, Sparkles, ExternalLink, Mail } from "lucide-react";
+import { resolveEmailInbox } from "../lib/emailInboxLinks";
 
 // ============================================================
 // ATOM DIALOGUE SEQUENCE
@@ -139,8 +140,69 @@ const AtomWelcome: React.FC<AtomWelcomeProps> = ({
 }) => {
   const [startTime] = useState(() => Date.now());
   const [showCTA, setShowCTA] = useState(false);
-  const dialogue = buildDialogue(handle, isVerified);
+  const [liveVerified, setLiveVerified] = useState(isVerified);
+  const inFlightRef = useRef(false);
+  const dialogue = buildDialogue(handle, liveVerified);
   const lastLine = dialogue[dialogue.length - 1];
+  const inbox = email ? resolveEmailInbox(email) : null;
+
+  useEffect(() => {
+    if (isVerified) {
+      setLiveVerified(true);
+    }
+  }, [isVerified]);
+
+  useEffect(() => {
+    const cleanHandle = String(handle ?? "").trim().toLowerCase();
+    if (liveVerified || !emailSent || !cleanHandle) return;
+
+    let cancelled = false;
+
+    const checkVerification = async () => {
+      if (cancelled || inFlightRef.current) return;
+      inFlightRef.current = true;
+      try {
+        const res = await fetch(
+          `/api/youniverse/${encodeURIComponent(cleanHandle)}/public`,
+          { method: "GET", cache: "no-store", credentials: "same-origin" }
+        );
+        if (!cancelled && res.ok) {
+          setLiveVerified(true);
+          setShowCTA(true);
+        }
+      } catch {
+        // Ignore transient network errors while waiting for confirmation
+      } finally {
+        inFlightRef.current = false;
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void checkVerification();
+      }
+    };
+
+    const handleFocus = () => {
+      void checkVerification();
+    };
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void checkVerification();
+      }
+    }, 4000);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, [handle, emailSent, liveVerified]);
 
   const isLocalDev =
     Boolean(import.meta.env?.DEV) ||
@@ -198,7 +260,7 @@ const AtomWelcome: React.FC<AtomWelcomeProps> = ({
               transition={{ duration: 0.6 }}
               className="mt-8 flex flex-col items-center gap-4"
             >
-              {isVerified ? (
+              {liveVerified ? (
                 /* ── State A: Authenticated owner session confirmed ── */
                 <>
                   <div className="flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-950/20 px-5 py-2 text-sm text-emerald-300 backdrop-blur-md">
@@ -236,6 +298,37 @@ const AtomWelcome: React.FC<AtomWelcomeProps> = ({
                     <p className="text-[11px] text-white/30 font-mono">
                       The link expires in 24 hours.
                     </p>
+                    {inbox && (
+                      <div className="mt-1 flex flex-col items-center gap-2 w-full">
+                        <a
+                          href={inbox.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 via-purple-600 to-pink-500 px-6 py-2.5 text-sm font-semibold text-white shadow-[0_0_30px_rgba(6,182,212,0.3)] transition-all hover:scale-105 hover:shadow-[0_0_45px_rgba(168,85,247,0.45)] active:scale-95 w-full"
+                        >
+                          <Mail className="h-4 w-4" />
+                          <span>{inbox.label}</span>
+                          <ExternalLink className="h-3.5 w-3.5 opacity-75" />
+                        </a>
+                        {inbox.isCustomDomain && inbox.alternateLinks.length > 0 && (
+                          <div className="flex items-center gap-2 text-[11px] text-white/40">
+                            <span>Using another provider?</span>
+                            {inbox.alternateLinks.map((alt) => (
+                              <a
+                                key={alt.providerId}
+                                href={alt.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-cyan-300/80 hover:text-cyan-200 underline underline-offset-2"
+                              >
+                                {alt.label}
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-950/20 px-5 py-2 text-sm text-cyan-300 backdrop-blur-md">
