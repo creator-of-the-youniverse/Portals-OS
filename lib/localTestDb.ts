@@ -11,6 +11,7 @@
  */
 
 import { hashPassword } from "./passwordAuth.ts";
+import { parseWidgetContent } from "./widgetLifecycle.ts";
 
 export interface LocalDbTables {
   human_continuity_identities: any[];
@@ -30,6 +31,7 @@ export interface LocalDbTables {
   not_notes: any[];
   books_os_archive_entries: any[];
   collection_point_submissions: any[];
+  user_constellations: any[];
 }
 
 export interface IsolatedTestDatabase {
@@ -78,6 +80,7 @@ export function createIsolatedTestDb(): IsolatedTestDatabase {
     not_notes: [],
     books_os_archive_entries: [],
     collection_point_submissions: [],
+    user_constellations: [],
   };
 
   const sql: any = function (strings: TemplateStringsArray | string[], ...values: any[]) {
@@ -133,7 +136,157 @@ export function createIsolatedTestDb(): IsolatedTestDatabase {
       ]);
     }
 
-    // ── 2. SELECT youniverse_identities by username ─────────────────────────
+    // ── 1b. Atomic CTE email verification token consumption ─────────────────
+    if (query.includes("WITH consumed_token AS") && query.includes("email_verification_tokens")) {
+      const tokenHash = String(values[0]);
+      const nowMs = Date.now();
+      const tokenRow = tables.email_verification_tokens.find(
+        (t) =>
+          t.token_hash === tokenHash &&
+          t.consumed_at === null &&
+          new Date(t.expires_at).getTime() > nowMs
+      );
+      if (!tokenRow) return Promise.resolve([]);
+      const ident = tables.youniverse_identities.find(
+        (y) => y.identity_id === tokenRow.identity_id
+      );
+      if (!ident) return Promise.resolve([]);
+      tokenRow.consumed_at = new Date();
+      if (!ident.email_verified_at) {
+        ident.email_verified_at = new Date();
+      }
+      return Promise.resolve([
+        {
+          identity_id: ident.identity_id,
+          username: ident.username,
+          email: ident.email,
+        },
+      ]);
+    }
+
+    // ── 1c. INSERT / UPDATE / SELECT email_verification_tokens ──────────────
+    if (query.includes("INSERT INTO email_verification_tokens")) {
+      const [identity_id, token_hash, expires_at] = values;
+      tables.email_verification_tokens.push({
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        identity_id,
+        token_hash,
+        expires_at: new Date(expires_at),
+        consumed_at: null,
+        created_at: new Date(),
+      });
+      return Promise.resolve([]);
+    }
+
+    if (query.includes("UPDATE email_verification_tokens") && query.includes("SET consumed_at = NOW()")) {
+      if (query.includes("WHERE identity_id = ?")) {
+        const identityId = values[0];
+        tables.email_verification_tokens
+          .filter((t) => t.identity_id === identityId && t.consumed_at === null)
+          .forEach((t) => {
+            t.consumed_at = new Date();
+          });
+        return Promise.resolve([]);
+      }
+      if (query.includes("WHERE id = ?")) {
+        const id = values[0];
+        const row = tables.email_verification_tokens.find(
+          (t) => t.id === id && t.consumed_at === null
+        );
+        if (!row) return Promise.resolve([]);
+        row.consumed_at = new Date();
+        return Promise.resolve([{ id: row.id }]);
+      }
+    }
+
+    if (
+      query.includes("FROM email_verification_tokens") &&
+      query.includes("WHERE token_hash = ?")
+    ) {
+      const tokenHash = String(values[0]);
+      const matched = tables.email_verification_tokens.filter(
+        (t) => t.token_hash === tokenHash
+      );
+      return Promise.resolve(matched.slice(0, 1).map((m) => ({ ...m })));
+    }
+
+    // ── 2. Starfield public feed SELECT on youniverse_identities ────────────
+    if (
+      query.includes("FROM youniverse_identities") &&
+      query.includes("WHERE is_live = TRUE") &&
+      query.includes("email_verified_at IS NOT NULL OR created_at >= ?")
+    ) {
+      const cutoffMs = new Date(values[0]).getTime();
+      const matched = tables.youniverse_identities
+        .filter((y) => {
+          if (y.is_live !== true) return false;
+          if (y.email_verified_at != null) return true;
+          const createdMs = new Date(y.created_at).getTime();
+          return Number.isFinite(createdMs) && createdMs >= cutoffMs;
+        })
+        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+      return Promise.resolve(matched.map((m) => ({ ...m })));
+    }
+
+    // ── 2a. INSERT INTO youniverse_identities ───────────────────────────────
+    if (query.includes("INSERT INTO youniverse_identities")) {
+      const [
+        identity_id,
+        username,
+        display_name,
+        subdomain,
+        identity_type,
+        email,
+        plan,
+        email_verified_at,
+        created_at,
+      ] = values;
+      tables.youniverse_identities.push({
+        identity_id,
+        username: String(username).toLowerCase().trim(),
+        display_name,
+        subdomain,
+        identity_type,
+        email: email ?? null,
+        plan: plan ?? "free",
+        is_live: true,
+        is_primary: true,
+        email_verified_at: email_verified_at ? new Date(email_verified_at) : null,
+        created_at: created_at ? new Date(created_at) : new Date(),
+      });
+      return Promise.resolve([]);
+    }
+
+    // ── 2b. UPDATE youniverse_identities ────────────────────────────────────
+    if (query.includes("UPDATE youniverse_identities")) {
+      if (query.includes("SET display_name = ?, email_verified_at = ?") && query.includes("WHERE identity_id = ?")) {
+        const [display_name, email_verified_at, identity_id] = values;
+        const row = tables.youniverse_identities.find(
+          (y) => y.identity_id === identity_id && y.email_verified_at === null
+        );
+        if (row) {
+          row.display_name = display_name;
+          row.email_verified_at = new Date(email_verified_at);
+        }
+        return Promise.resolve([]);
+      }
+      if (query.includes("SET display_name = ?") && query.includes("WHERE identity_id = ?")) {
+        const [display_name, identity_id] = values;
+        const row = tables.youniverse_identities.find(
+          (y) => y.identity_id === identity_id && y.email_verified_at === null
+        );
+        if (row) row.display_name = display_name;
+        return Promise.resolve([]);
+      }
+      if (query.includes("SET email_verified_at = NOW()") && query.includes("WHERE identity_id = ?")) {
+        const identity_id = values[0];
+        const row = tables.youniverse_identities.find((y) => y.identity_id === identity_id);
+        if (row) row.email_verified_at = new Date();
+        return Promise.resolve([]);
+      }
+    }
+
+    // ── 2c. SELECT youniverse_identities by username ────────────────────────
     if (
       query.includes("FROM youniverse_identities") &&
       query.includes("WHERE username = ?")
@@ -151,8 +304,15 @@ export function createIsolatedTestDb(): IsolatedTestDatabase {
       query.includes("WHERE email = ?")
     ) {
       const email = String(values[0]).toLowerCase().trim();
+      const excludeUsername = query.includes("AND username != ?")
+        ? String(values[1]).toLowerCase().trim()
+        : null;
+      const freeOnly = query.includes("AND plan = 'free'");
       const matched = tables.youniverse_identities.filter(
-        (y) => (y.email || "").toLowerCase() === email
+        (y) =>
+          (y.email || "").toLowerCase() === email &&
+          (!freeOnly || y.plan === "free") &&
+          (!excludeUsername || y.username.toLowerCase() !== excludeUsername)
       );
       return Promise.resolve(matched.map((m) => ({ ...m })));
     }
@@ -169,7 +329,63 @@ export function createIsolatedTestDb(): IsolatedTestDatabase {
       return Promise.resolve(matched.map((m) => ({ ...m })));
     }
 
-    // ── 5. SELECT human_youniverse_associations by human_id + identity_id ───
+    // ── 5a. SELECT joined human_youniverse_associations + youniverse_identities ─
+    if (
+      query.includes("FROM human_youniverse_associations hya") &&
+      query.includes("JOIN youniverse_identities yi") &&
+      query.includes("WHERE hya.human_id = ?")
+    ) {
+      const humanId = values[0];
+      const rows = tables.human_youniverse_associations
+        .filter(
+          (a) =>
+            a.human_id === humanId &&
+            a.role === "owner" &&
+            a.verification_status === "verified" &&
+            a.revoked_at === null
+        )
+        .map((a) => {
+          const ident = tables.youniverse_identities.find(
+            (y) => y.identity_id === a.identity_id && y.is_live === true
+          );
+          if (!ident) return null;
+          return {
+            identity_id: ident.identity_id,
+            username: ident.username,
+            handle: ident.username,
+            subdomain: ident.subdomain,
+            display_name: ident.display_name,
+            plan: ident.plan,
+            is_homeverse: Boolean(a.is_homeverse),
+            created_at: a.created_at,
+          };
+        })
+        .filter((r): r is NonNullable<typeof r> => r !== null)
+        .sort((a, b) => {
+          const hvDiff = (b.is_homeverse ? 1 : 0) - (a.is_homeverse ? 1 : 0);
+          if (hvDiff !== 0) return hvDiff;
+          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        });
+      return Promise.resolve(rows);
+    }
+
+    // ── 5b. SELECT human_youniverse_associations by identity_id ─────────────
+    if (
+      query.includes("FROM human_youniverse_associations") &&
+      query.includes("WHERE identity_id = ?")
+    ) {
+      const identityId = values[0];
+      const matched = tables.human_youniverse_associations.filter(
+        (a) =>
+          a.identity_id === identityId &&
+          a.role === "owner" &&
+          a.verification_status === "verified" &&
+          a.revoked_at === null
+      );
+      return Promise.resolve(matched.map((m) => ({ ...m })));
+    }
+
+    // ── 5c. SELECT human_youniverse_associations by human_id + identity_id ──
     if (
       query.includes("FROM human_youniverse_associations") &&
       query.includes("WHERE human_id = ?") &&
@@ -274,6 +490,35 @@ export function createIsolatedTestDb(): IsolatedTestDatabase {
       const hash = values[0];
       const row = tables.sessions.find((s) => s.token_hash === hash);
       return Promise.resolve(row ? [{ ...row }] : []);
+    }
+
+    // ── 8b-0. Starfield grouped published widget / collection point counts ──
+    if (
+      query.includes('FROM "NotNote"') &&
+      query.includes('GROUP BY "youniverseId"')
+    ) {
+      const counts = new Map<string, { published: number; collection: number }>();
+      for (const row of tables.not_notes) {
+        if (String(row.status ?? "APPROVED") !== "APPROVED") continue;
+        const parsed = parseWidgetContent(row.content);
+        if (!parsed || parsed.type !== "REACT_WIDGET") continue;
+        if (parsed.publicationStatus !== "published") continue;
+        if (!parsed.code.trim()) continue;
+        const id = String(row.youniverseId ?? "");
+        if (!id) continue;
+        const entry = counts.get(id) ?? { published: 0, collection: 0 };
+        entry.published += 1;
+        if (parsed.sandboxConfig?.activeChips?.collectionPoint === true) {
+          entry.collection += 1;
+        }
+        counts.set(id, entry);
+      }
+      const result = Array.from(counts.entries()).map(([identity_id, c]) => ({
+        identity_id,
+        published_widget_count: c.published,
+        collection_point_count: c.collection,
+      }));
+      return Promise.resolve(result);
     }
 
     // ── 8b. NotNote widget artifact persistence ──────────────────────────────
@@ -501,10 +746,68 @@ export function createIsolatedTestDb(): IsolatedTestDatabase {
       }
     }
 
-    // ── 8c. youniverse_identities plan lookup ───────────────────────────────
-    if (query.includes("SELECT plan FROM youniverse_identities WHERE identity_id = ?")) {
+    // ── 8c. youniverse_identities lookup by identity_id ─────────────────────
+    if (
+      query.includes("FROM youniverse_identities") &&
+      query.includes("WHERE identity_id = ?")
+    ) {
       const id = values[0];
-      return Promise.resolve(tables.youniverse_identities.filter((y) => y.identity_id === id).map((y) => ({ plan: y.plan })));
+      return Promise.resolve(
+        tables.youniverse_identities
+          .filter((y) => y.identity_id === id)
+          .map((y) => ({ ...y }))
+      );
+    }
+
+    // ── 8d. user_constellations SELECT & UPSERT ─────────────────────────────
+    if (
+      query.includes("FROM public.user_constellations") ||
+      query.includes("FROM user_constellations")
+    ) {
+      const ownerIdentityId = String(values[0]);
+      const matched = tables.user_constellations.filter(
+        (c) => c.owner_identity_id === ownerIdentityId
+      );
+      return Promise.resolve(
+        matched.slice(0, 1).map((c) => ({
+          ...c,
+          constellations: structuredClone(c.constellations),
+          star_overrides: structuredClone(c.star_overrides),
+        }))
+      );
+    }
+
+    if (
+      query.includes("INSERT INTO public.user_constellations") ||
+      query.includes("INSERT INTO user_constellations")
+    ) {
+      const [ownerIdentityId, constellationsRaw, starOverridesRaw] = values;
+      const constellations =
+        typeof constellationsRaw === "string"
+          ? JSON.parse(constellationsRaw)
+          : constellationsRaw ?? [];
+      const star_overrides =
+        typeof starOverridesRaw === "string"
+          ? JSON.parse(starOverridesRaw)
+          : starOverridesRaw ?? {};
+      const now = new Date();
+      const existing = tables.user_constellations.find(
+        (c) => c.owner_identity_id === ownerIdentityId
+      );
+      if (existing) {
+        existing.constellations = constellations;
+        existing.star_overrides = star_overrides;
+        existing.updated_at = now;
+      } else {
+        tables.user_constellations.push({
+          owner_identity_id: String(ownerIdentityId),
+          constellations,
+          star_overrides,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+      return Promise.resolve([{ updated_at: now }]);
     }
 
     // ── 9. UPDATE sessions SET revoked_at ───────────────────────────────────

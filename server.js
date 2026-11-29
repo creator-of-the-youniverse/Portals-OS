@@ -38,6 +38,8 @@ import homeverseRelinquishHandler from "./api/auth/homeverse/relinquish.ts";
 import homeverseCancelHandler from "./api/auth/homeverse/cancel.ts";
 import homeverseStatusHandler from "./api/auth/homeverse/status.ts";
 import processRelinquishmentsCronHandler from "./api/cron/process-relinquishments.ts";
+import starsHandler from "./lib/handlers/youniverse/stars.ts";
+import constellationsHandler from "./lib/handlers/youniverse/constellations.ts";
 import { isolatedLocalDb } from "./lib/localTestDb.ts";
 
 dotenv.config({ path: ".env.local", override: true });
@@ -628,6 +630,23 @@ app.get(
   "/api/not-notes/submissions",
   (req, res) => notNotesSubmissionsHandler(req, res, { sql: localSql })
 );
+
+// ============================================================================
+// YOUNIVERSE STARFIELD & CONSTELLATIONS
+// GET /api/youniverse/stars
+// GET / PUT /api/youniverse/constellations
+// ============================================================================
+app.get("/api/youniverse/stars", async (req, res) => {
+  return starsHandler(req, res, { sql: localSql });
+});
+
+app.get("/api/youniverse/constellations", async (req, res) => {
+  return constellationsHandler(req, res, { sql: localSql });
+});
+
+app.put("/api/youniverse/constellations", async (req, res) => {
+  return constellationsHandler(req, res, { sql: localSql });
+});
 
 // ============================================================================
 // YOUNIVERSE CONTEXT — SERVER-VERIFIED OWNER GATE

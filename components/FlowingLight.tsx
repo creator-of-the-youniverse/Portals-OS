@@ -12,6 +12,7 @@ import {
     setActiveAtomSession,
     type AtomArchiveSession,
 } from "@/lib/atomArchiveObserver";
+import { ATOM_LANDING_SPEECH_SEQUENCE } from "../lib/starfieldPhysics";
 
 interface LightParticle {
     x: number;
@@ -32,6 +33,7 @@ interface FlowingLightProps {
     activeHandle?: string;
     canArchive?: boolean;
     enableArchiveObserver?: boolean;
+    isLandingPage?: boolean;
 }
 
 interface ChatMessage {
@@ -51,7 +53,8 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     lockTarget,
     activeHandle,
     canArchive = false,
-    enableArchiveObserver = true
+    enableArchiveObserver = true,
+    isLandingPage = false
 }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -177,6 +180,9 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
             if (typeof window === 'undefined' || window.innerWidth >= 768) return;
 
             const target = e.target as HTMLElement;
+            if (target.closest('[data-starfield-gesture], [data-at-symbol], [data-starfield-canvas]')) {
+                return;
+            }
             // Find the nearest interactive ancestor
             let interactiveEl: HTMLElement | null = null;
             let el: HTMLElement | null = target;
@@ -831,8 +837,26 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         }
     }, [alignment.score]);
 
-    // Atom's welcome message on load
+    // Atom's welcome & landing onboarding speech sequence
     useEffect(() => {
+        if (isLandingPage) {
+            const timers = ATOM_LANDING_SPEECH_SEQUENCE.map((step) =>
+                setTimeout(() => {
+                    setChatMessages([{
+                        id: step.id,
+                        text: step.text,
+                        x: window.innerWidth / 2,
+                        y: window.innerHeight / 2 - 100,
+                        opacity: 0.85,
+                        life: step.durationFrames,
+                    }]);
+                }, step.delayMs)
+            );
+            return () => {
+                timers.forEach((t) => clearTimeout(t));
+            };
+        }
+
         const timer = setTimeout(() => {
             setChatMessages([{
                 id: 'welcome',
@@ -845,7 +869,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         }, 500); // Show after half a second
 
         return () => clearTimeout(timer);
-    }, []);
+    }, [isLandingPage]);
 
     const draw = useCallback(() => {
         const canvas = canvasRef.current;

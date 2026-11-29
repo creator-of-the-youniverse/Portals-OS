@@ -47,6 +47,17 @@ import {
   validatePortalWindowMessage,
 } from "./lib/windowMessageSecurity";
 import { buildYouniverseDestinationUrl } from "./lib/emailInboxLinks";
+import { YouniverseStarfield } from "./components/landing/YouniverseStarfield";
+import {
+  createDesktopSignInChordDetector,
+  ATOM_POST_SIGNIN_MESSAGE,
+} from "./lib/starfieldPhysics";
+import { showSpeechBubble } from "./components/speechBubbleUtils";
+import type {
+  PublicStarDTO,
+  ConstellationRecord,
+  StarOverrideRecord,
+} from "./lib/starfieldConstellations";
 
 const App: React.FC = () => {
   const windows = useKernel((state) => state.windows);
@@ -98,6 +109,174 @@ const App: React.FC = () => {
     return /(?:^|#|&)handoff_token=/.test(window.location.hash);
   });
   const handoffReconciledRef = useRef<boolean>(false);
+
+  // Landing Starfield & User Constellations state
+  const [starfieldStars, setStarfieldStars] = useState<PublicStarDTO[]>([]);
+  const [newlyClaimedStarHandle, setNewlyClaimedStarHandle] = useState<string | null>(null);
+  const [landingSignedIn, setLandingSignedIn] = useState<boolean>(false);
+  const [ownedHandles, setOwnedHandles] = useState<string[]>([]);
+  const [homeverseHandle, setHomeverseHandle] = useState<string | null>(null);
+  const [userConstellations, setUserConstellations] = useState<ConstellationRecord[]>([]);
+  const [userStarOverrides, setUserStarOverrides] = useState<Record<string, StarOverrideRecord>>({});
+
+  const fetchStarfieldStars = useCallback(async () => {
+    try {
+      const res = await fetch("/api/youniverse/stars", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data?.success && Array.isArray(data.stars)) {
+        setStarfieldStars(data.stars);
+      }
+    } catch {
+      // Non-fatal: starfield will retry on next claim or refresh
+    }
+  }, []);
+
+  const hydrateLandingConstellations = useCallback(async (explicitToken?: string) => {
+    try {
+      const token =
+        explicitToken ||
+        (typeof localStorage !== "undefined"
+          ? localStorage.getItem("youniverse_session_token") ||
+            localStorage.getItem("weaver_jwt")
+          : null);
+      const res = await fetch("/api/youniverse/constellations", {
+        credentials: "include",
+        cache: "no-store",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.success) {
+          setLandingSignedIn(true);
+          setOwnedHandles(Array.isArray(data.ownedHandles) ? data.ownedHandles : []);
+          setHomeverseHandle(
+            typeof data.homeverseHandle === "string" ? data.homeverseHandle : null
+          );
+          setUserConstellations(
+            Array.isArray(data.constellations) ? data.constellations : []
+          );
+          setUserStarOverrides(
+            data.starOverrides && typeof data.starOverrides === "object"
+              ? data.starOverrides
+              : {}
+          );
+          return;
+        }
+      }
+      if (res.status === 401 || res.status === 403) {
+        setLandingSignedIn(false);
+        setOwnedHandles([]);
+        setHomeverseHandle(null);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  const handleConstellationsChange = useCallback(
+    async (next: {
+      constellations: ConstellationRecord[];
+      starOverrides: Record<string, StarOverrideRecord>;
+    }) => {
+      setUserConstellations(next.constellations);
+      setUserStarOverrides(next.starOverrides);
+
+      try {
+        const token =
+          typeof localStorage !== "undefined"
+            ? localStorage.getItem("youniverse_session_token") ||
+              localStorage.getItem("weaver_jwt")
+            : null;
+        const res = await fetch("/api/youniverse/constellations", {
+          method: "PUT",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Portals-Request": "1",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(next),
+        });
+        if (res.status === 401) {
+          setLandingSignedIn(false);
+        }
+      } catch {
+        // Optimistic UI remains responsive; server will sync on next drag
+      }
+    },
+    []
+  );
+
+  const handleLandingSignOut = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "X-Portals-Request": "1" },
+      });
+    } catch {
+      // Ignore network errors on logout
+    }
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem("youniverse_session_token");
+      localStorage.removeItem("weaver_jwt");
+    }
+    setLandingSignedIn(false);
+    setOwnedHandles([]);
+    setHomeverseHandle(null);
+    setUserConstellations([]);
+    setUserStarOverrides({});
+  }, []);
+
+  useEffect(() => {
+    if (isYouniverseRoute) return;
+    void fetchStarfieldStars();
+    void hydrateLandingConstellations();
+  }, [isYouniverseRoute, fetchStarfieldStars, hydrateLandingConstellations]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onStarClaimed = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      const cleanHandle =
+        typeof detail?.handle === "string"
+          ? detail.handle.trim().toLowerCase().replace(/^@+/, "")
+          : "";
+      if (!cleanHandle) return;
+      const status = detail?.status === "verified" ? "verified" : "pending";
+      const displayName =
+        typeof detail?.displayName === "string" && detail.displayName.trim()
+          ? detail.displayName.trim()
+          : cleanHandle;
+
+      setNewlyClaimedStarHandle(cleanHandle);
+      setStarfieldStars((prev) => {
+        const exists = prev.some((s) => s.handle.toLowerCase() === cleanHandle);
+        if (exists) {
+          return prev.map((s) =>
+            s.handle.toLowerCase() === cleanHandle ? { ...s, status } : s
+          );
+        }
+        return [
+          ...prev,
+          {
+            id: `star_${cleanHandle}`,
+            handle: cleanHandle,
+            displayName,
+            identityType: "person",
+            claimedAt: new Date().toISOString(),
+            status,
+            publishedWidgetCount: 0,
+            collectionPointCount: 0,
+          },
+        ];
+      });
+      void fetchStarfieldStars();
+    };
+    window.addEventListener("youniverse:star-claimed", onStarClaimed);
+    return () => window.removeEventListener("youniverse:star-claimed", onStarClaimed);
+  }, [fetchStarfieldStars]);
 
   useEffect(() => {
     ensureBigBangStorageEpoch();
@@ -323,12 +502,12 @@ const App: React.FC = () => {
     async (token: string, meta?: { homeverseHandle?: string }) => {
       if (!identity?.username) {
         setIsLoginModalOpen(false);
-        if (meta?.homeverseHandle && typeof window !== "undefined") {
-          window.location.href = buildYouniverseDestinationUrl(
-            meta.homeverseHandle,
-            window.location.hostname
-          );
+        setLandingSignedIn(true);
+        if (meta?.homeverseHandle) {
+          setHomeverseHandle(meta.homeverseHandle.toLowerCase());
         }
+        await hydrateLandingConstellations(token);
+        showSpeechBubble(ATOM_POST_SIGNIN_MESSAGE);
         return;
       }
       try {
@@ -357,7 +536,7 @@ const App: React.FC = () => {
       setOwnedYouniverses([]);
       setOwnerHasPassword(null);
     },
-    [hydrateServerEntitlements, identity?.username]
+    [hydrateLandingConstellations, hydrateServerEntitlements, identity?.username]
   );
 
   const handleSwitchYouniverse = useCallback(
@@ -558,6 +737,33 @@ const App: React.FC = () => {
           localStorage.setItem('youniverse_session_token', result.sessionToken);
         }
 
+        // Immediately spawn the claimed pending/verified star in the sky
+        const spawnedStatus =
+          result.status === "verified_creator_claim" ? "verified" : "pending";
+        setNewlyClaimedStarHandle(handle);
+        setStarfieldStars((prev) => {
+          const exists = prev.some((s) => s.handle.toLowerCase() === handle);
+          if (exists) {
+            return prev.map((s) =>
+              s.handle.toLowerCase() === handle ? { ...s, status: spawnedStatus } : s
+            );
+          }
+          return [
+            ...prev,
+            {
+              id: `star_${handle}`,
+              handle,
+              displayName: handle,
+              identityType: "person",
+              claimedAt: new Date().toISOString(),
+              status: spawnedStatus,
+              publishedWidgetCount: 0,
+              collectionPointCount: 0,
+            },
+          ];
+        });
+        void fetchStarfieldStars();
+
         if (result.destinationUrl) {
           window.location.href = result.destinationUrl;
           return;
@@ -638,6 +844,15 @@ const App: React.FC = () => {
           upgradeToVerified();
           setSubdomainOsActive(true);
           setVerificationError(null);
+          if (result.handle) {
+            const verifiedHandle = result.handle.toLowerCase().replace(/^@+/, "");
+            setStarfieldStars((prev) =>
+              prev.map((s) =>
+                s.handle.toLowerCase() === verifiedHandle ? { ...s, status: "verified" } : s
+              )
+            );
+          }
+          void fetchStarfieldStars();
 
           if (result.destinationUrl) {
             cleanUrl();
@@ -728,6 +943,45 @@ const App: React.FC = () => {
   const showOnboardingDialogue = onboarding.phase === 'DIALOGUE';
   const showProvisionalDesktop = onboarding.phase === 'EXPLORING' || onboarding.phase === 'VERIFIED';
   const isProvisionalOwner = onboarding.ownerRole === 'PROVISIONAL_OWNER' && !onboarding.isVerified;
+
+  // Landing-page-only desktop secret sign-in chord:
+  // Hold left mouse button (0) + tap right mouse button (2) anywhere on the landing page.
+  useEffect(() => {
+    if (!showGateway || isLoginModalOpen || typeof window === "undefined") return;
+    const detector = createDesktopSignInChordDetector();
+
+    const onMouseDown = (e: MouseEvent) => {
+      const res = detector.onMouseDown(e.button);
+      if (res.triggered) {
+        e.preventDefault();
+        setLoginFromSubdomain(null);
+        setOwnerLoginInitialMode("password");
+        setIsLoginModalOpen(true);
+      }
+    };
+    const onMouseUp = (e: MouseEvent) => {
+      detector.onMouseUp(e.button);
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if (detector.onContextMenu().suppress) {
+        e.preventDefault();
+      }
+    };
+    const onBlur = () => detector.reset();
+
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mouseup", onMouseUp);
+    window.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("blur", onBlur);
+
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mouseup", onMouseUp);
+      window.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("blur", onBlur);
+      detector.reset();
+    };
+  }, [showGateway, isLoginModalOpen]);
 
   return (
     <>
@@ -828,12 +1082,27 @@ const App: React.FC = () => {
           <PublicYouniverse key="youniverse" handle={identity?.username || ''} onOpenLoginModal={enterSubdomainOs} />
         ) : showGateway || showPortalTransition || showOnboardingDialogue ? (
           /* ── FIRST-TOUCH ONBOARDING WRAPPED IN PORTAL ── */
-          <PortalBackdrop key="onboarding-portal">
+          <PortalBackdrop
+            key="onboarding-portal"
+            passthroughContentContainer={showGateway}
+            overlay={
+              <YouniverseStarfield
+                stars={starfieldStars}
+                isSignedIn={landingSignedIn}
+                ownedHandles={ownedHandles}
+                homeverseHandle={homeverseHandle}
+                constellations={userConstellations}
+                starOverrides={userStarOverrides}
+                newlyClaimedHandle={newlyClaimedStarHandle}
+                onConstellationsChange={handleConstellationsChange}
+              />
+            }
+          >
             <AnimatePresence mode="wait">
               {showGateway && (
                 <motion.div
                   key="gateway"
-                  className="w-full flex flex-col items-center justify-center"
+                  className="w-full flex flex-col items-center justify-center pointer-events-none"
                   exit={{ opacity: 0, scale: 1.05 }}
                   transition={{ duration: 0.8, ease: "easeInOut" }}
                 >
@@ -841,28 +1110,36 @@ const App: React.FC = () => {
                     onClaim={handleGatewayClaim}
                     isLoading={isClaimLoading}
                     claimError={claimError}
+                    onSecretSignInTrigger={() => {
+                      setLoginFromSubdomain(null);
+                      setOwnerLoginInitialMode("password");
+                      setIsLoginModalOpen(true);
+                    }}
                   />
                   {/* Brand watermark */}
                   <motion.p
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 0.15 }}
                     transition={{ delay: 2, duration: 2 }}
-                    className="absolute bottom-8 text-[10px] text-white font-mono tracking-[0.3em] uppercase"
+                    className="absolute bottom-8 text-[10px] text-white font-mono tracking-[0.3em] uppercase pointer-events-none"
                   >
                     The Youniverse · ItsYouOnline.com
                   </motion.p>
-                  <button
-                    type="button"
-                    data-atom="Sign in as Owner to enter your Homeverse"
-                    onClick={() => {
-                      setLoginFromSubdomain(null);
-                      setOwnerLoginInitialMode("password");
-                      setIsLoginModalOpen(true);
-                    }}
-                    className="fixed bottom-6 right-6 z-30 rounded-full border border-white/15 bg-black/70 px-3.5 py-1.5 text-[11px] font-mono text-white/60 hover:text-cyan-300 hover:border-cyan-500/40 backdrop-blur-md transition-colors cursor-pointer"
-                  >
-                    Owner Sign In
-                  </button>
+                  {landingSignedIn && (
+                    <div className="fixed bottom-6 right-6 z-30 pointer-events-auto flex items-center gap-2 rounded-full border border-sky-400/35 bg-black/70 px-3.5 py-1.5 text-[11px] font-mono text-sky-200 backdrop-blur-md shadow-[0_0_20px_rgba(56,189,248,0.2)]">
+                      <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
+                      <span>
+                        @{homeverseHandle || ownedHandles[0] || "owner"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleLandingSignOut}
+                        className="ml-1 text-white/50 hover:text-white transition-colors cursor-pointer"
+                      >
+                        Sign Out
+                      </button>
+                    </div>
+                  )}
                 </motion.div>
               )}
 
@@ -913,7 +1190,21 @@ const App: React.FC = () => {
             </AnimatePresence>
           </PortalBackdrop>
         ) : showProvisionalDesktop ? (
-          <PortalBackdrop key="provisional-success">
+          <PortalBackdrop
+            key="provisional-success"
+            overlay={
+              <YouniverseStarfield
+                stars={starfieldStars}
+                isSignedIn={landingSignedIn}
+                ownedHandles={ownedHandles}
+                homeverseHandle={homeverseHandle}
+                constellations={userConstellations}
+                starOverrides={userStarOverrides}
+                newlyClaimedHandle={newlyClaimedStarHandle}
+                onConstellationsChange={handleConstellationsChange}
+              />
+            }
+          >
             <div className="absolute inset-0 flex flex-col items-center justify-center relative z-20">
               {isProvisionalOwner ? (
                 <VerificationBanner
@@ -924,6 +1215,15 @@ const App: React.FC = () => {
                   onVerified={() => {
                     upgradeToVerified();
                     if (onboarding.handle) {
+                      const verifiedHandle = onboarding.handle.toLowerCase().replace(/^@+/, "");
+                      setStarfieldStars((prev) =>
+                        prev.map((s) =>
+                          s.handle.toLowerCase() === verifiedHandle
+                            ? { ...s, status: "verified" }
+                            : s
+                        )
+                      );
+                      void fetchStarfieldStars();
                       window.location.href = buildYouniverseDestinationUrl(
                         onboarding.handle,
                         window.location.hostname
@@ -1142,6 +1442,7 @@ const App: React.FC = () => {
         particleCount={typeof window !== "undefined" && window.innerWidth < 768 ? 40 : 80}
         activeHandle={identity?.username || onboarding.handle || undefined}
         canArchive={Boolean(subdomainOsActive)}
+        isLandingPage={showGateway}
       />
       <Analytics />
       {!(isFoundingAngelsSuccess || isFoundingAngelsCancel || isFoundingAngelsOffer || isGenesisRegistryRoute) && (
