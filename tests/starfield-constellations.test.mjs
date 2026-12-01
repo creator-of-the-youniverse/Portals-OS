@@ -25,6 +25,7 @@ import { isolatedLocalDb, TEST_FIXTURES } from "../lib/localTestDb.ts";
 import {
   ATOM_LANDING_SPEECH_SEQUENCE,
   ATOM_POST_SIGNIN_MESSAGE,
+  buildPublicYouniverseUrl,
   computePortalExclusionZone,
   createDesktopSignInChordDetector,
   createTripleTapDetector,
@@ -1072,4 +1073,29 @@ test("9. Atom landing speech sequence introduces Atom, stars, and secret sign-in
   assert.match(signInMsg.text, /constellation/i);
   assert.match(ATOM_POST_SIGNIN_MESSAGE, /blue/i);
   assert.match(ATOM_POST_SIGNIN_MESSAGE, /constellation/i);
+});
+
+test("10. Clicking a star resolves the target Youniverse public-facing URL across environments", () => {
+  assert.strictEqual(
+    buildPublicYouniverseUrl("Alice", "itsyouonline.com"),
+    "https://alice.itsyouonline.com/?view=public"
+  );
+  assert.strictEqual(
+    buildPublicYouniverseUrl("@My-Space", "www.itsyouonline.com"),
+    "https://my-space.itsyouonline.com/?view=public"
+  );
+  assert.strictEqual(
+    buildPublicYouniverseUrl("alice", "localhost"),
+    "/?@=alice&view=public"
+  );
+  assert.strictEqual(
+    buildPublicYouniverseUrl("alice", "127.0.0.1"),
+    "/?@=alice&view=public"
+  );
+  assert.strictEqual(
+    buildPublicYouniverseUrl("alice", "portals-preview-123.vercel.app"),
+    "/?@=alice&view=public"
+  );
+  assert.strictEqual(buildPublicYouniverseUrl("", "itsyouonline.com"), "");
+  assert.strictEqual(buildPublicYouniverseUrl("bad handle!", "itsyouonline.com"), "");
 });

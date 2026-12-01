@@ -721,6 +721,23 @@ export function createDesktopSignInChordDetector(
   };
 }
 
+export function buildPublicYouniverseUrl(
+  rawHandle: string,
+  currentHost: string
+): string {
+  const cleanHandle = normalizeHandle(rawHandle);
+  if (!cleanHandle) return "";
+  const host = String(currentHost ?? "").trim().toLowerCase();
+  if (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host.includes("vercel.app")
+  ) {
+    return `/?@=${encodeURIComponent(cleanHandle)}&view=public`;
+  }
+  return `https://${cleanHandle}.itsyouonline.com/?view=public`;
+}
+
 export interface TripleTapDetector {
   registerTap(nowMs: number): { triggered: boolean; tapCount: number };
   reset(): void;

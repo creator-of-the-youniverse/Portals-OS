@@ -49,6 +49,7 @@ import {
 import { buildYouniverseDestinationUrl } from "./lib/emailInboxLinks";
 import { YouniverseStarfield } from "./components/landing/YouniverseStarfield";
 import {
+  buildPublicYouniverseUrl,
   createDesktopSignInChordDetector,
   ATOM_POST_SIGNIN_MESSAGE,
 } from "./lib/starfieldPhysics";
@@ -227,6 +228,14 @@ const App: React.FC = () => {
     setHomeverseHandle(null);
     setUserConstellations([]);
     setUserStarOverrides({});
+  }, []);
+
+  const handleStarSelect = useCallback((handle: string) => {
+    if (typeof window === "undefined") return;
+    const url = buildPublicYouniverseUrl(handle, window.location.hostname);
+    if (url) {
+      window.location.href = url;
+    }
   }, []);
 
   useEffect(() => {
@@ -1102,6 +1111,7 @@ const App: React.FC = () => {
                 constellations={userConstellations}
                 starOverrides={userStarOverrides}
                 newlyClaimedHandle={newlyClaimedStarHandle}
+                onSelectStar={handleStarSelect}
                 onConstellationsChange={handleConstellationsChange}
               />
             }
@@ -1209,6 +1219,7 @@ const App: React.FC = () => {
                 constellations={userConstellations}
                 starOverrides={userStarOverrides}
                 newlyClaimedHandle={newlyClaimedStarHandle}
+                onSelectStar={handleStarSelect}
                 onConstellationsChange={handleConstellationsChange}
               />
             }

@@ -26,6 +26,7 @@ export interface YouniverseStarfieldProps {
   constellations: ConstellationRecord[];
   starOverrides: Record<string, StarOverrideRecord>;
   newlyClaimedHandle?: string | null;
+  onSelectStar?: (handle: string) => void;
   onConstellationsChange?: (next: {
     constellations: ConstellationRecord[];
     starOverrides: Record<string, StarOverrideRecord>;
@@ -36,19 +37,31 @@ interface ActiveDragState {
   pointerId: number;
   mode: "star" | "constellation";
   handle: string;
+  clickedStarHandle: string | null;
   constellationId: string | null;
   startX: number;
   startY: number;
   lastX: number;
   lastY: number;
   moved: boolean;
+  chordCancelled: boolean;
   hoverTargetHandle: string | null;
   groupSnapshot: Record<string, { x: number; y: number }>;
+}
+
+interface PendingStarClick {
+  pointerId: number;
+  handle: string;
+  startX: number;
+  startY: number;
+  moved: boolean;
+  cancelled: boolean;
 }
 
 const STAR_HIT_RADIUS_PX = 16;
 const LINE_HIT_DISTANCE_PX = 10;
 const MERGE_SNAP_RADIUS_PX = 30;
+const CLICK_MOVE_THRESHOLD_PX = 5;
 
 function distanceToSegment(
   px: number,
@@ -84,6 +97,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   constellations,
   starOverrides,
   newlyClaimedHandle,
+  onSelectStar,
   onConstellationsChange,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -96,6 +110,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     })
   );
   const dragRef = useRef<ActiveDragState | null>(null);
+  const pendingClickRef = useRef<PendingStarClick | null>(null);
   const hoverHandleRef = useRef<string | null>(null);
 
   const [hoveredStarInfo, setHoveredStarInfo] = useState<{
@@ -140,6 +155,23 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   starOverridesRef.current = starOverrides;
   const onChangeRef = useRef(onConstellationsChange);
   onChangeRef.current = onConstellationsChange;
+  const onSelectStarRef = useRef(onSelectStar);
+  onSelectStarRef.current = onSelectStar;
+
+  // Cancel any pending star click if the user right-clicks (e.g. desktop sign-in chord)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const cancelPendingClickOnChord = (e: MouseEvent) => {
+      if (e.button === 2 || (e.buttons & 2) === 2) {
+        if (dragRef.current) dragRef.current.chordCancelled = true;
+        if (pendingClickRef.current) pendingClickRef.current.cancelled = true;
+      }
+    };
+    window.addEventListener("mousedown", cancelPendingClickOnChord, { capture: true });
+    return () => {
+      window.removeEventListener("mousedown", cancelPendingClickOnChord, { capture: true });
+    };
+  }, []);
 
   // Record birth shimmer timestamps when a star is newly claimed or added as pending
   useEffect(() => {
@@ -483,11 +515,34 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isSignedInRef.current || e.button !== 0) return;
+    if (e.button === 2 || (e.buttons & 2) === 2) {
+      if (dragRef.current) dragRef.current.chordCancelled = true;
+      if (pendingClickRef.current) pendingClickRef.current.cancelled = true;
+      return;
+    }
+
+    if (e.button !== 0) return;
 
     const x = e.clientX;
     const y = e.clientY;
     const hitStar = findStarAt(x, y, STAR_HIT_RADIUS_PX);
+
+    if (!isSignedInRef.current) {
+      if (hitStar) {
+        pendingClickRef.current = {
+          pointerId: e.pointerId,
+          handle: hitStar.handle,
+          startX: x,
+          startY: y,
+          moved: false,
+          cancelled: false,
+        };
+      } else {
+        pendingClickRef.current = null;
+      }
+      return;
+    }
+
     const hitLineGroup = hitStar ? null : findConstellationLineAt(x, y);
 
     if (!hitStar && !hitLineGroup) {
@@ -520,12 +575,14 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         pointerId: e.pointerId,
         mode: parentGroup ? "constellation" : "star",
         handle: hitStar.handle,
+        clickedStarHandle: hitStar.handle,
         constellationId: parentGroup?.id ?? null,
         startX: x,
         startY: y,
         lastX: x,
         lastY: y,
         moved: false,
+        chordCancelled: false,
         hoverTargetHandle: null,
         groupSnapshot: snapshot,
       };
@@ -539,12 +596,14 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         pointerId: e.pointerId,
         mode: "constellation",
         handle: hitLineGroup.starHandles[0]?.toLowerCase() ?? "",
+        clickedStarHandle: null,
         constellationId: hitLineGroup.id,
         startX: x,
         startY: y,
         lastX: x,
         lastY: y,
         moved: false,
+        chordCancelled: false,
         hoverTargetHandle: null,
         groupSnapshot: snapshot,
       };
@@ -557,14 +616,26 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const x = e.clientX;
     const y = e.clientY;
+    const pendingClick = pendingClickRef.current;
+    if (
+      pendingClick &&
+      pendingClick.pointerId === e.pointerId &&
+      Math.hypot(x - pendingClick.startX, y - pendingClick.startY) > CLICK_MOVE_THRESHOLD_PX
+    ) {
+      pendingClick.moved = true;
+    }
+
     const drag = dragRef.current;
     const zone = zoneRef.current;
 
     if (drag && drag.pointerId === e.pointerId) {
       const dx = x - drag.startX;
       const dy = y - drag.startY;
-      if (Math.hypot(dx, dy) > 3) {
+      if (Math.hypot(dx, dy) > CLICK_MOVE_THRESHOLD_PX) {
         drag.moved = true;
+      }
+      if (!drag.moved) {
+        return;
       }
       drag.lastX = x;
       drag.lastY = y;
@@ -631,6 +702,23 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   };
 
   const finishDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const isCancel = e.type === "pointercancel";
+
+    if (!isCancel && e.button !== 0) {
+      if (dragRef.current) dragRef.current.chordCancelled = true;
+      if (pendingClickRef.current) pendingClickRef.current.cancelled = true;
+      return;
+    }
+
+    const pendingClick = pendingClickRef.current;
+    if (pendingClick && pendingClick.pointerId === e.pointerId) {
+      pendingClickRef.current = null;
+      if (!isCancel && !pendingClick.moved && !pendingClick.cancelled) {
+        onSelectStarRef.current?.(pendingClick.handle);
+      }
+      return;
+    }
+
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     dragRef.current = null;
@@ -645,7 +733,16 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       }
     }
 
-    if (!drag.moved || !isSignedInRef.current) return;
+    if (isCancel) return;
+
+    if (!drag.moved) {
+      if (!drag.chordCancelled && drag.clickedStarHandle) {
+        onSelectStarRef.current?.(drag.clickedStarHandle);
+      }
+      return;
+    }
+
+    if (!isSignedInRef.current) return;
 
     const zone = zoneRef.current;
     const positions = snapshotPositionsPx();
@@ -703,7 +800,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   const hoveredCardPos = useMemo(() => {
     if (!hoveredStarInfo || typeof window === "undefined") return null;
     const cardW = 228;
-    const cardH = 128;
+    const cardH = 144;
     const pad = 14;
     let left = hoveredStarInfo.x + 14;
     let top = hoveredStarInfo.y - cardH - 10;
@@ -789,6 +886,10 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
                 {hoveredStarInfo.star.collectionPointCount}
               </span>
             </div>
+          </div>
+
+          <div className="mt-1.5 text-[9px] font-mono uppercase tracking-wider text-sky-300/75">
+            Click star to visit
           </div>
         </div>
       )}
