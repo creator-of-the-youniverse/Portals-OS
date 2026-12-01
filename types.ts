@@ -70,6 +70,7 @@ export interface ServerEntitlementsSnapshot {
   identityId: string;
   basePlan: string;
   effectiveTier: "free" | "squad+" | "platoon";
+  membershipClass?: "free_homeverse" | "founding_angel" | "founding_archangel" | "founding_cherubim";
   hasLifetimeGenesisAccess: boolean;
   unlockedAllNodes: boolean;
   unlockedAllSquads: boolean;
@@ -82,8 +83,12 @@ export interface ServerEntitlementsSnapshot {
   };
   foundingAngel: {
     isMember: boolean;
+    tier?: "founding_angel" | "founding_archangel" | "founding_cherubim" | null;
+    tierLabel?: string | null;
+    rankLevel?: 1 | 2 | 3 | null;
     memberNumber: number | null;
     status: string | null;
+    grantedAt?: string | null;
   };
 }
 

@@ -1,20 +1,22 @@
 import React, { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import {
-  Sparkles,
-  ShieldCheck,
   Award,
+  Crown,
+  Star,
   ArrowRight,
-  CheckCircle2,
   AlertCircle,
   Loader2,
   RefreshCw,
   Lock,
-  ExternalLink,
-  ChevronRight,
 } from "lucide-react";
 import { PortalBackdrop } from "../PortalBackdrop";
 import { OwnerLoginModal } from "../gateway/OwnerLoginModal";
+import {
+  type FoundingTierKey,
+  getFoundingTierDisplay,
+  isFoundingTierKey,
+} from "../../lib/foundingTiersCatalog";
 
 interface FoundingAngelsSuccessProps {
   onNavigate?: (path: string) => void;
@@ -28,8 +30,11 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
 
   // Status state
-  const [status, setStatus] = useState<"loading" | "pending" | "fulfilled" | "not_found" | "error" | "unauthenticated">("loading");
+  const [status, setStatus] = useState<
+    "loading" | "pending" | "fulfilled" | "not_found" | "error" | "unauthenticated"
+  >("loading");
   const [memberNumber, setMemberNumber] = useState<number | null>(null);
+  const [tierKey, setTierKey] = useState<FoundingTierKey>("founding_angel");
   const [grantedAt, setGrantedAt] = useState<string | null>(null);
   const [handle, setHandle] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -101,9 +106,11 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
 
       if (res.status === 200 && data.status === "ok") {
         const orderData = data.data;
+        if (isFoundingTierKey(orderData?.tier)) {
+          setTierKey(orderData.tier);
+        }
 
         if (orderData.status === "fulfilled" && orderData.memberNumber) {
-          // Authoritative fulfillment confirmed!
           setStatus("fulfilled");
           setMemberNumber(orderData.memberNumber);
           setGrantedAt(orderData.grantedAt);
@@ -129,13 +136,14 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
             }, 2000);
           } else {
             setLoading(false);
-            setErrorMessage("Webhook fulfillment is still in progress. Your payment is received and your membership will activate shortly.");
+            setErrorMessage(
+              "Webhook fulfillment is still in progress. Your payment is received and your membership will activate shortly."
+            );
             clearTimer();
           }
           return;
         }
 
-        // Other status (refunded, expired, disputed)
         setStatus("error");
         setErrorMessage(`Order status: ${orderData.status}`);
         setLoading(false);
@@ -174,6 +182,10 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
 
     if (sessionId) {
       checkStatus();
+    } else {
+      setStatus("not_found");
+      setErrorMessage("No checkout session ID provided in the return URL.");
+      setLoading(false);
     }
     return () => {
       clearTimer();
@@ -202,6 +214,22 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
   const formattedMemberNumber = memberNumber
     ? `#${String(memberNumber).padStart(3, "0")}`
     : null;
+  const tierDisplay = getFoundingTierDisplay(tierKey);
+
+  const TierBadgeIcon =
+    tierKey === "founding_cherubim" ? Crown : tierKey === "founding_archangel" ? Star : Award;
+  const accentTextClass =
+    tierKey === "founding_cherubim"
+      ? "text-fuchsia-300"
+      : tierKey === "founding_archangel"
+        ? "text-sky-300"
+        : "text-amber-300";
+  const accentBoxClass =
+    tierKey === "founding_cherubim"
+      ? "bg-fuchsia-400/10 border-fuchsia-400/30 text-fuchsia-300 shadow-[0_0_30px_rgba(232,121,249,0.28)]"
+      : tierKey === "founding_archangel"
+        ? "bg-sky-400/10 border-sky-400/30 text-sky-300 shadow-[0_0_30px_rgba(96,165,250,0.28)]"
+        : "bg-amber-400/10 border-amber-400/30 text-amber-300 shadow-[0_0_30px_rgba(245,158,11,0.3)]";
 
   return (
     <PortalBackdrop>
@@ -212,37 +240,38 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
           transition={{ duration: 0.5 }}
           className="w-full bg-[#0a0d14]/90 border border-white/10 rounded-2xl p-6 md:p-8 backdrop-blur-2xl shadow-2xl relative overflow-hidden"
         >
-          {/* FULFILLED STATE: Authoritative Member Number Confirmed */}
+          {/* FULFILLED STATE: Authoritative Tier & Member Number Confirmed */}
           {status === "fulfilled" && (
             <div>
-              <div className="inline-flex items-center justify-center p-4 mb-4 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 shadow-[0_0_30px_rgba(245,158,11,0.3)]">
-                <Award className="w-10 h-10" />
+              <div className={`inline-flex items-center justify-center p-4 mb-4 rounded-full border ${accentBoxClass}`}>
+                <TierBadgeIcon className="w-10 h-10" />
               </div>
 
-              <span className="text-xs font-mono font-bold tracking-widest text-amber-400 uppercase block mb-1">
-                Fulfillment Confirmed
+              <span className={`text-xs font-mono font-bold tracking-widest uppercase block mb-1 ${accentTextClass}`}>
+                Fulfillment Confirmed · Rank {tierDisplay.rankLevel}
               </span>
 
               <h1 className="text-2xl md:text-3xl font-black text-white uppercase tracking-tight mb-2">
-                Welcome, Founding Angel
+                Welcome, {tierDisplay.name}
               </h1>
 
               {/* Number Badge */}
-              <div className="my-6 p-6 rounded-xl bg-white/[0.04] border border-amber-400/30 shadow-inner">
+              <div className="my-6 p-6 rounded-xl bg-white/[0.04] border border-white/15 shadow-inner">
                 <span className="text-[11px] font-mono uppercase tracking-widest text-white/50 block mb-1">
                   Permanent Sequential Member Number
                 </span>
-                <span className="text-4xl md:text-5xl font-mono font-black text-amber-300 tracking-wider">
+                <span className={`text-4xl md:text-5xl font-mono font-black tracking-wider ${accentTextClass}`}>
                   {formattedMemberNumber}
                 </span>
                 <p className="text-xs text-white/60 mt-2">
-                  Permanently allocated and bound to your sovereign identity.
+                  {tierDisplay.name} ({tierDisplay.priceDisplay} one-time) permanently recorded and bound to your sovereign identity.
                 </p>
               </div>
 
               {grantedAt && (
                 <p className="text-xs font-mono text-white/40 mb-6">
-                  Granted: {new Date(grantedAt).toLocaleDateString()} at {new Date(grantedAt).toLocaleTimeString()}
+                  Granted: {new Date(grantedAt).toLocaleDateString()} at{" "}
+                  {new Date(grantedAt).toLocaleTimeString()}
                 </p>
               )}
 
@@ -273,12 +302,13 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
                 )}
               </div>
               <h2 className="text-xl font-bold text-white uppercase tracking-wide mb-2">
-                {loading ? "Securing Your Membership Slot" : "Fulfillment In Progress"}
+                {loading ? "Securing Your Membership" : "Fulfillment In Progress"}
               </h2>
               <p className="text-sm text-white/70 mb-6 leading-relaxed">
                 {loading
-                  ? "Payment received. Your order is undergoing transaction-locked allocation to assign your sequential member number..."
-                  : (errorMessage || "Payment received. Webhook confirmation is taking a moment longer than expected. Your membership is safe.")}
+                  ? `Confirming ${tierDisplay.name} webhook settlement and sequential member allocation...`
+                  : errorMessage ||
+                    "Payment received. Webhook confirmation is taking a moment longer than expected. Your membership is safe."}
               </p>
               {loading ? (
                 <div className="w-full bg-white/5 border border-white/10 rounded-lg p-3 text-xs font-mono text-white/50 flex items-center justify-between">
@@ -311,7 +341,7 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
             </div>
           )}
 
-          {/* LOADING STATE: Initial fetch */}
+          {/* LOADING STATE */}
           {status === "loading" && (
             <div className="py-8">
               <Loader2 className="w-8 h-8 animate-spin text-amber-400 mx-auto mb-4" />
@@ -327,11 +357,9 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
               <div className="inline-flex items-center justify-center p-3 mb-4 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300">
                 <Lock className="w-6 h-6" />
               </div>
-              <h2 className="text-lg font-bold text-white mb-2">
-                Authentication Required
-              </h2>
+              <h2 className="text-lg font-bold text-white mb-2">Authentication Required</h2>
               <p className="text-xs text-white/60 mb-6">
-                Please sign in to retrieve and display your confirmed Founding Angel member number.
+                Please sign in to retrieve and display your confirmed Founding membership status.
               </p>
               <button
                 onClick={() => setIsLoginModalOpen(true)}
@@ -348,11 +376,10 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
               <div className="inline-flex items-center justify-center p-3 mb-4 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-300">
                 <AlertCircle className="w-6 h-6" />
               </div>
-              <h2 className="text-lg font-bold text-white mb-2">
-                Verification Note
-              </h2>
+              <h2 className="text-lg font-bold text-white mb-2">Verification Note</h2>
               <p className="text-xs text-white/60 mb-6">
-                {errorMessage || "Unable to confirm membership. Please verify your session ID or retry."}
+                {errorMessage ||
+                  "Unable to confirm membership. Please verify your session ID or retry."}
               </p>
               <div className="flex gap-3">
                 <button
@@ -372,7 +399,7 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
                   onClick={() => navigateTo("/founding-angels")}
                   className="flex-1 py-2.5 px-4 rounded-xl font-bold uppercase tracking-wider text-xs border border-white/10 text-white/70 hover:text-white transition-colors"
                 >
-                  Return to Offer
+                  Return to Founding Tiers
                 </button>
               </div>
             </div>

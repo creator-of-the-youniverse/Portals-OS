@@ -20,13 +20,20 @@ import {
 import {
   createFoundingAngelCheckoutSession,
   handleCheckoutSessionCompleted,
+  handleCheckoutSessionExpired,
   handleDisputeEvent,
   reconcileOrderRefundsFromStripe,
   getFoundingAngelStatus,
+  getCurrentFoundingMembership,
   FoundingAngelCapacityError,
   FoundingAngelSalesPausedError,
+  FoundingMemberAlreadyExistsError,
+  FoundingActiveCheckoutError,
+  FoundingTierValidationError,
+  FoundingPriceValidationError,
   isFoundingAngelsSalesEnabled,
 } from "../../lib/foundingAngelsService.ts";
+import { getFoundingTierDisplay, isFoundingTierKey } from "../../lib/foundingTiersCatalog.ts";
 
 export const config = {
   api: {
@@ -443,13 +450,82 @@ async function handleFoundingAngelCheckout(req: any, res: any, stripeSecret: str
     return res.status(400).json({ status: "invalid-origin", message: err.message || "Invalid origin." });
   }
 
+  let body = req.body;
+  if (!body || typeof body !== "object" || Buffer.isBuffer(body)) {
+    const raw = await getRawBody(req);
+    try {
+      body = raw.length > 0 ? JSON.parse(raw.toString("utf8")) : {};
+    } catch {
+      return res.status(400).json({
+        status: "invalid",
+        error: "INVALID_JSON",
+        message: "Invalid JSON request body.",
+      });
+    }
+  }
+
+  // Only extract the tier identifier from the client; never trust client prices/amounts.
+  const requestedTier = body?.tier;
+  if (!isFoundingTierKey(requestedTier)) {
+    return res.status(400).json({
+      status: "invalid-tier",
+      error: "INVALID_TIER",
+      message:
+        "Please select a valid Founding tier (founding_angel, founding_archangel, or founding_cherubim).",
+    });
+  }
+
   const stripe = deps?.stripe ?? new Stripe(stripeSecret, { apiVersion: "2026-08-26.dahlia" });
 
   try {
-    const result = await createFoundingAngelCheckoutSession(auth.user.youniverseId, trustedOrigin, { stripe, ...deps });
-    return res.status(200).json({ status: "ok", url: result.url, sessionId: result.sessionId });
+    const result = await createFoundingAngelCheckoutSession(auth.user.youniverseId, trustedOrigin, {
+      stripe,
+      tier: requestedTier,
+      humanId: auth.user.humanId ?? null,
+      ...deps,
+    });
+    return res.status(200).json({
+      status: "ok",
+      url: result.url,
+      sessionId: result.sessionId,
+      tier: result.tier,
+    });
   } catch (err: any) {
     console.error("[/api/stripe/founding-angels-checkout] Error:", err);
+    if (err instanceof FoundingTierValidationError || err?.code === "INVALID_TIER") {
+      return res.status(400).json({
+        status: "invalid-tier",
+        error: "INVALID_TIER",
+        message: err.message || "Invalid Founding tier selected.",
+      });
+    }
+    if (err instanceof FoundingPriceValidationError || err?.code === "INVALID_PRICE") {
+      return res.status(500).json({
+        status: "price-configuration-error",
+        error: "INVALID_PRICE",
+        message: "Configured Founding tier pricing is unavailable. Please try again later.",
+      });
+    }
+    if (err instanceof FoundingMemberAlreadyExistsError || err?.code === "ALREADY_MEMBER") {
+      const currentTier = isFoundingTierKey(err?.currentTier) ? err.currentTier : "founding_angel";
+      const display = getFoundingTierDisplay(currentTier);
+      return res.status(409).json({
+        status: "already-member",
+        error: "ALREADY_MEMBER",
+        currentTier,
+        tierLabel: display.name,
+        memberNumber: err?.memberNumber ?? null,
+        upgradesAvailable: false,
+        message: err.message,
+      });
+    }
+    if (err instanceof FoundingActiveCheckoutError || err?.code === "ACTIVE_CHECKOUT_EXISTS") {
+      return res.status(409).json({
+        status: "active-checkout-exists",
+        error: "ACTIVE_CHECKOUT_EXISTS",
+        message: err.message,
+      });
+    }
     if (
       err instanceof FoundingAngelSalesPausedError ||
       err?.code === "SALES_PAUSED" ||
@@ -464,12 +540,11 @@ async function handleFoundingAngelCheckout(req: any, res: any, stripeSecret: str
     if (
       err instanceof FoundingAngelCapacityError ||
       err?.code === "CAPACITY_FULL" ||
-      err?.message?.includes("capacity is full") ||
-      err?.message?.includes("All 500 Founding Angel memberships have been claimed")
+      err?.message?.includes("capacity is full")
     ) {
       return res.status(409).json({
         status: "sold-out",
-        message: "All 500 Founding Angel memberships have been claimed.",
+        message: err.message || "Founding enrollment capacity reached.",
       });
     }
     return res.status(500).json({ status: "error", message: err.message || "Checkout session creation failed." });
@@ -518,7 +593,7 @@ async function handleWebhook(req: any, res: any, stripeSecret: string, deps: any
 
   const env = deps?.env ?? process.env;
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET ?? process.env.STRIPE_WEBHOOK_SECRET;
-  const databaseUrl = deps.databaseUrl ?? env.DATABASE_URL;
+  const databaseUrl = deps.databaseUrl ?? env.DATABASE_URL ?? process.env.DATABASE_URL;
 
   if (!webhookSecret || (!databaseUrl && !deps.sql && !deps.pool)) {
     console.error("[webhook] Missing env vars (STRIPE_WEBHOOK_SECRET or DATABASE_URL)");
@@ -543,13 +618,17 @@ async function handleWebhook(req: any, res: any, stripeSecret: string, deps: any
   if (event.type === "checkout.session.completed") {
     const session = event.data.object as Stripe.Checkout.Session;
 
-    // Delegate to Founding Angel fulfillment if tagged
-    if (session.metadata?.type === "founding_angel") {
+    // Delegate to Founding fulfillment if tagged
+    if (session.metadata?.type === "founding_angel" || session.metadata?.program === "founding") {
       try {
-        const result = await handleCheckoutSessionCompleted(session, { stripe, ...deps });
+        const result = await handleCheckoutSessionCompleted(session, {
+          stripe,
+          eventId: event.id,
+          ...deps,
+        });
         return res.status(200).json({ received: true, foundingAngel: result });
       } catch (err: any) {
-        console.error("[webhook] Founding Angel checkout completion failed:", err);
+        console.error("[webhook] Founding checkout completion failed:", err);
         return res.status(500).json({ status: "db-error", message: err.message });
       }
     }
@@ -599,6 +678,22 @@ async function handleWebhook(req: any, res: any, stripeSecret: string, deps: any
     } catch (err: any) {
       console.error("[webhook] DB error:", err);
       return res.status(500).json({ status: "db-error" });
+    }
+  }
+
+  if (event.type === "checkout.session.expired") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    if (session.metadata?.type === "founding_angel" || session.metadata?.program === "founding") {
+      try {
+        const result = await handleCheckoutSessionExpired(session, {
+          eventId: event.id,
+          ...deps,
+        });
+        return res.status(200).json({ received: true, expired: result });
+      } catch (err: any) {
+        console.error("[webhook] Founding checkout expiration failed:", err);
+        return res.status(500).json({ status: "db-error", message: err.message });
+      }
     }
   }
 
@@ -725,8 +820,31 @@ async function handleFoundingAngelStatus(req: any, res: any, deps: any = {}) {
   }
 
   const sessionId = req.query?.session_id;
-  if (!sessionId || typeof sessionId !== "string") {
-    return res.status(400).json({ status: "error", message: "session_id query parameter is required." });
+  if (!sessionId) {
+    try {
+      const membership = await getCurrentFoundingMembership(
+        auth.user.youniverseId,
+        auth.user.humanId ?? null,
+        deps
+      );
+      const salesEnabled = deps?.salesEnabled ?? isFoundingAngelsSalesEnabled(deps?.env ?? process.env);
+      return res.status(200).json({
+        status: "ok",
+        authenticated: true,
+        handle: auth.user.handle,
+        identityId: auth.user.youniverseId,
+        humanId: auth.user.humanId ?? null,
+        salesEnabled,
+        membership,
+      });
+    } catch (err: any) {
+      console.error("[/api/stripe/founding-angels-status] Membership query error:", err);
+      return res.status(500).json({ status: "error", message: err.message || "Failed to query membership." });
+    }
+  }
+
+  if (typeof sessionId !== "string") {
+    return res.status(400).json({ status: "error", message: "session_id query parameter must be a string." });
   }
 
   try {

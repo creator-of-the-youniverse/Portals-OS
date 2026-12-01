@@ -198,7 +198,8 @@ export default async function handler(req: any, res: any, deps: any = {}) {
     ? await resolveIdentityEntitlements(
         sql,
         String(youniverse.identity_id),
-        String(youniverse.plan ?? "free")
+        String(youniverse.plan ?? "free"),
+        validation.humanId ?? null
       )
     : undefined;
 

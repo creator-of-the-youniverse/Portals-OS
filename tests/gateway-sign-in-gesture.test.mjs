@@ -128,6 +128,8 @@ test("8. Gateway source preserves no-pill design and starfield/constellation com
   assert.doesNotMatch(appSource, />\s*Owner Sign In\s*</);
   assert.match(appSource, /createGatewayDesktopGestureTracker/);
   assert.match(appSource, /data-testid="gateway-founding-memberships-link"/);
+  assert.match(appSource, /data-testid="gateway-discord-link"/);
+  assert.match(appSource, /https:\/\/discord\.gg\/9WyB8n6jM4/);
   assert.match(atLineSource, /createAtLineTripleTapTracker/);
   assert.match(atLineSource, /data-testid="at-line-container"/);
   assert.match(desktopSource, /Render Favorite Stars as Constellations/);

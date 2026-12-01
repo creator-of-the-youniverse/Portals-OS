@@ -931,6 +931,16 @@ const App: React.FC = () => {
                     >
                       Founding Memberships
                     </a>
+                    <span aria-hidden="true" className="text-white/15">·</span>
+                    <a
+                      href="https://discord.gg/9WyB8n6jM4"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="gateway-discord-link"
+                      className="text-white/35 hover:text-indigo-200/85 transition-colors whitespace-nowrap py-1 px-1 touch-manipulation"
+                    >
+                      Discord
+                    </a>
                   </motion.div>
                 </motion.div>
               )}
