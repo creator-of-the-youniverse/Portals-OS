@@ -495,12 +495,26 @@ async function runTests() {
       url: "/api/stripe/founding-angels-checkout",
       query: { action: "founding-angels-checkout" },
       headers: { host: "www.itsyouonline.com", origin: "https://www.itsyouonline.com", cookie: "__youniverse_session=tok" },
+      body: { tier: "founding_angel" },
     });
     await handler(wwwEnvReq, wwwEnvRes, {
       authenticateRequest: mockAuthAlice,
       salesEnabled: true,
       env: { VERCEL_ENV: "production", NODE_ENV: "production", APP_URL: "https://www.itsyouonline.com" },
       stripe: {
+        prices: {
+          retrieve: async () => ({
+            id: "price_1UgFWb6Q96imWgeoPInV6gL1",
+            active: true,
+            type: "one_time",
+            recurring: null,
+            currency: "usd",
+            unit_amount: 10000,
+            livemode: true,
+            product: "prod_VheqtyGR0nqCs5",
+            metadata: { kind: "full", rank_key: "founding_angel" },
+          }),
+        },
         checkout: {
           sessions: {
             create: async (params) => {

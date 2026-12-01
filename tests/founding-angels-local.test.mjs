@@ -452,6 +452,16 @@ function createMockDb() {
       }
 
       // Count memberships
+      // Existing active/suspended membership lookup
+      if (q.includes("FROM public.founding_angel_memberships") && q.includes("status IN ('active', 'suspended')")) {
+        const mem = Array.from(memberships.values()).find(
+          (m) =>
+            (m.identity_id === params[0] || (params[1] && m.human_id === params[1])) &&
+            (m.status === "active" || m.status === "suspended")
+        );
+        return { rows: mem ? [mem] : [] };
+      }
+
       if (q.includes("FROM public.founding_angel_memberships") && q.includes("count(*)")) {
         return { rows: [{ cnt: memberships.size }] };
       }
@@ -467,9 +477,13 @@ function createMockDb() {
         const ord = {
           id,
           identity_id: params[0],
-          livemode: params[1],
-          stripe_idempotency_key: params[2],
-          amount_cents: 20000,
+          amount_cents: typeof params[1] === "number" ? params[1] : 10000,
+          livemode: typeof params[2] === "boolean" ? params[2] : false,
+          stripe_idempotency_key: params[3] || params[2],
+          founding_tier: params[4] || "founding_angel",
+          human_id: params[5] ?? null,
+          stripe_product_id: params[6] ?? null,
+          stripe_price_id: params[7] ?? null,
           status: "creating_session",
           refunded_amount_cents: 0,
           pending_refund_amount_cents: 0,
@@ -585,6 +599,8 @@ function createMockDb() {
           id: "mem_" + Math.random().toString(36).slice(2, 9),
           identity_id: params[0],
           order_id: params[1],
+          founding_tier: params[2] || "founding_angel",
+          human_id: params[3] ?? null,
           member_number: nextMemberNo++,
           status: "active",
         };
@@ -659,9 +675,26 @@ function createMockDb() {
   };
 }
 
+function mockStripePriceForAngel() {
+  return {
+    id: "price_1UgFWb6Q96imWgeoPInV6gL1",
+    active: true,
+    type: "one_time",
+    recurring: null,
+    currency: "usd",
+    unit_amount: 10000,
+    livemode: false,
+    product: "prod_VheqtyGR0nqCs5",
+    metadata: { kind: "full", rank_key: "founding_angel" },
+  };
+}
+
 test("AH01: Authenticated identity derivation isolation", async () => {
   const db = createMockDb();
   const mockStripe = {
+    prices: {
+      retrieve: async () => mockStripePriceForAngel(),
+    },
     checkout: {
       sessions: {
         create: async (args) => ({
@@ -676,13 +709,15 @@ test("AH01: Authenticated identity derivation isolation", async () => {
   const result = await createFoundingAngelCheckoutSession(
     authenticatedIdentityId,
     "https://example.com/return",
-    { pool: db.pool, stripe: mockStripe, salesEnabled: true }
+    { pool: db.pool, stripe: mockStripe, salesEnabled: true, tier: "founding_angel" }
   );
 
   assert.ok(result.orderId);
   assert.equal(result.sessionId, "cs_test_123");
   const storedOrder = db.orders.get(result.orderId);
   assert.equal(storedOrder.identity_id, authenticatedIdentityId);
+  assert.equal(storedOrder.founding_tier, "founding_angel");
+  assert.equal(storedOrder.amount_cents, 10000);
 });
 
 test("AH02: Unauthenticated checkout request fails closed", async () => {
@@ -692,6 +727,7 @@ test("AH02: Unauthenticated checkout request fails closed", async () => {
     method: "POST",
     headers: {}, // No Authorization header
     query: { action: "founding-angels-checkout" },
+    body: { tier: "founding_angel" },
   };
   const res = {
     status(c) {
@@ -710,22 +746,43 @@ test("AH02: Unauthenticated checkout request fails closed", async () => {
   assert.equal(bodyData.status, "unauthorized");
 });
 
-test("AH03: Capacity preflight rejects when sold out", async () => {
+test("AH03: Duplicate checkout rejects when existing membership is active (no 500-cap carry-over)", async () => {
   const db = createMockDb();
-  // Fill all 500 memberships
-  for (let i = 1; i <= 500; i++) {
-    db.memberships.set(`mem_${i}`, { id: `mem_${i}`, member_number: i });
-  }
+  const mockStripe = {
+    prices: {
+      retrieve: async () => mockStripePriceForAngel(),
+    },
+    checkout: {
+      sessions: {
+        create: async () => ({ id: "cs_should_not_run", url: "https://checkout" }),
+      },
+    },
+  };
+  db.memberships.set("mem_existing", {
+    id: "mem_existing",
+    identity_id: "user_existing_member",
+    founding_tier: "founding_angel",
+    member_number: 505, // Beyond old 500 cap
+    status: "active",
+  });
 
   await assert.rejects(
-    createFoundingAngelCheckoutSession("user_overflow", "https://example.com", { pool: db.pool, salesEnabled: true }),
-    /capacity is full/i
+    createFoundingAngelCheckoutSession("user_existing_member", "https://example.com", {
+      pool: db.pool,
+      stripe: mockStripe,
+      salesEnabled: true,
+      tier: "founding_angel",
+    }),
+    /already hold an active Founding Angel membership/i
   );
 });
 
 test("AH04: Checkout session completed fulfills order and assigns member number", async () => {
   const db = createMockDb();
   const mockStripe = {
+    prices: {
+      retrieve: async () => mockStripePriceForAngel(),
+    },
     checkout: {
       sessions: {
         create: async () => ({ id: "cs_1", url: "https://checkout" }),
@@ -737,6 +794,7 @@ test("AH04: Checkout session completed fulfills order and assigns member number"
     pool: db.pool,
     stripe: mockStripe,
     salesEnabled: true,
+    tier: "founding_angel",
   });
 
   const session = {
@@ -744,7 +802,7 @@ test("AH04: Checkout session completed fulfills order and assigns member number"
     payment_status: "paid",
     payment_intent: "pi_100",
     customer_email: "angel@example.com",
-    metadata: { type: "founding_angel", orderId, identityId: "user_1" },
+    metadata: { type: "founding_angel", tier: "founding_angel", orderId, identityId: "user_1" },
   };
 
   const fulfillRes = await handleCheckoutSessionCompleted(session, {
@@ -758,6 +816,7 @@ test("AH04: Checkout session completed fulfills order and assigns member number"
 
   assert.equal(fulfillRes.alreadyFulfilled, false);
   assert.equal(fulfillRes.memberNumber, 1);
+  assert.equal(fulfillRes.tier, "founding_angel");
   assert.equal(db.memberships.size, 1);
   const mem = Array.from(db.memberships.values())[0];
   assert.equal(mem.identity_id, "user_1");
@@ -865,7 +924,7 @@ test("AH07: Reconcile paginated refunds accumulates succeeded total", async () =
 });
 
 test("AH08: Stored procedure transition helper verifies parent-first lock hierarchy", () => {
-  const sql = fs.readFileSync(MIGRATION_PATH, "utf8");
+  const sql = fs.readFileSync(MIGRATION_PATH, "utf8").replace(/\r\n/g, "\n");
   assert.ok(
     sql.includes("CREATE OR REPLACE FUNCTION public.transition_founding_angel_membership"),
     "transition_founding_angel_membership stored procedure is present"

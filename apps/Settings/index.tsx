@@ -3,6 +3,7 @@ import { useKernel } from '../../store/kernel';
 import { PORTAL_BACKGROUNDS } from '../../constants';
 import { Monitor, Palette, Cpu, Info, Shield, HardDrive, Wifi, CheckCircle2, Sparkles, Crown } from 'lucide-react';
 import { GenesisBadge } from '../../components/genesis';
+import { resolveFoundingMembershipsUrl } from '../../lib/foundingTiersCatalog';
 
 const Settings: React.FC = () => {
   const currentWallpaper = useKernel(state => state.wallpaper);
@@ -243,14 +244,38 @@ const Settings: React.FC = () => {
                     </span>
                   </div>
                   <div className="p-4 rounded-xl bg-white/5 border border-white/5">
-                    <span className="text-white/40 block mb-1">FOUNDING ANGELS</span>
+                    <span className="text-white/40 block mb-1">FOUNDING MEMBERSHIP</span>
                     <span className="text-white font-bold uppercase">
                       {serverEntitlements?.foundingAngel?.isMember
-                        ? `Member #${String(serverEntitlements.foundingAngel.memberNumber ?? '').padStart(3, '0')}`
-                        : 'Not Enrolled'}
+                        ? `${serverEntitlements.foundingAngel.tierLabel || 'Founding Angel'} · #${String(serverEntitlements.foundingAngel.memberNumber ?? '').padStart(3, '0')}`
+                        : serverEntitlements?.foundingAngel?.status === 'suspended'
+                          ? `${serverEntitlements.foundingAngel.tierLabel || 'Founding Angel'} (SUSPENDED)`
+                          : 'Free Homeverse / Citizen'}
                     </span>
                   </div>
                 </div>
+                {serverEntitlements?.foundingAngel?.isMember !== true && (
+                  <div className="p-4 rounded-xl bg-amber-400/[0.06] border border-amber-300/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-amber-200 tracking-wide">
+                        Founding Memberships
+                      </p>
+                      <p className="text-[11px] text-white/65 leading-relaxed">
+                        One-time Founding Angel ($100), Archangel ($250), or Cherubim ($500) membership levels.
+                      </p>
+                    </div>
+                    <a
+                      href={resolveFoundingMembershipsUrl('/founding-angels')}
+                      target="_top"
+                      rel="noopener noreferrer"
+                      data-testid="settings-founding-memberships-cta"
+                      className="inline-flex items-center justify-center gap-2 shrink-0 px-4 py-2 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-amber-100 text-xs font-mono transition-colors"
+                    >
+                      <Crown className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Explore Founding Memberships</span>
+                    </a>
+                  </div>
+                )}
                 {!serverEntitlements?.genesis?.isWinner && (
                   <button
                     type="button"
