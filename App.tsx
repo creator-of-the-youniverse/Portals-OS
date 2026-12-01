@@ -39,6 +39,8 @@ import {
   FoundingAngelsSuccess,
   FoundingAngelsCancel,
 } from "./components/founding-angels";
+import { resolveFoundingMembershipsUrl } from "./lib/foundingTiersCatalog";
+import { createGatewayDesktopGestureTracker } from "./lib/gatewaySignInGesture";
 import { ensureBigBangStorageEpoch } from "./lib/storageEpoch";
 import { GenesisBadge, GenesisCeremonyModal, GenesisRegistryModal, GenesisRegistryPage } from "./components/genesis";
 import {
@@ -729,6 +731,68 @@ const App: React.FC = () => {
   const showProvisionalDesktop = onboarding.phase === 'EXPLORING' || onboarding.phase === 'VERIFIED';
   const isProvisionalOwner = onboarding.ownerRole === 'PROVISIONAL_OWNER' && !onboarding.isVerified;
 
+  const openGatewayOwnerSignIn = useCallback(() => {
+    setLoginFromSubdomain(null);
+    setOwnerLoginInitialMode("password");
+    setIsLoginModalOpen(true);
+  }, []);
+
+  const isGatewayGestureActive =
+    showGateway &&
+    !isFoundingAngelsSuccess &&
+    !isFoundingAngelsCancel &&
+    !isFoundingAngelsOffer &&
+    !isGenesisRegistryRoute &&
+    !isResetPasswordRoute &&
+    !isLoginModalOpen;
+
+  // Desktop Owner Sign-In gesture: LEFT-CLICK-AND-HOLD + RIGHT-CLICK at the same time.
+  // Never suppresses normal right-click contextmenu when left button is not held.
+  useEffect(() => {
+    if (!isGatewayGestureActive || typeof window === "undefined") return;
+
+    const tracker = createGatewayDesktopGestureTracker();
+
+    const handleMouseDown = (e: MouseEvent) => {
+      const result = tracker.onMouseDown(e.button, Date.now());
+      if (result.trigger) {
+        e.preventDefault();
+        openGatewayOwnerSignIn();
+      }
+    };
+
+    const handleMouseUp = (e: MouseEvent) => {
+      tracker.onMouseUp(e.button);
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      const result = tracker.onContextMenu(e.buttons, Date.now());
+      if (result.preventDefault) {
+        e.preventDefault();
+      }
+      if (result.trigger) {
+        openGatewayOwnerSignIn();
+      }
+    };
+
+    const handleWindowBlur = () => {
+      tracker.reset();
+    };
+
+    window.addEventListener("mousedown", handleMouseDown, true);
+    window.addEventListener("mouseup", handleMouseUp, true);
+    window.addEventListener("contextmenu", handleContextMenu, true);
+    window.addEventListener("blur", handleWindowBlur);
+
+    return () => {
+      tracker.reset();
+      window.removeEventListener("mousedown", handleMouseDown, true);
+      window.removeEventListener("mouseup", handleMouseUp, true);
+      window.removeEventListener("contextmenu", handleContextMenu, true);
+      window.removeEventListener("blur", handleWindowBlur);
+    };
+  }, [isGatewayGestureActive, openGatewayOwnerSignIn]);
+
   return (
     <>
       <AnimatePresence mode="sync">
@@ -839,30 +903,35 @@ const App: React.FC = () => {
                 >
                   <AtLineGateway
                     onClaim={handleGatewayClaim}
+                    onOwnerSignIn={openGatewayOwnerSignIn}
                     isLoading={isClaimLoading}
                     claimError={claimError}
                   />
-                  {/* Brand watermark */}
-                  <motion.p
+                  {/* Minimalist footer watermark with quiet typographic Founding Memberships entry (no pill) */}
+                  <motion.div
                     initial={{ opacity: 0 }}
-                    animate={{ opacity: 0.15 }}
-                    transition={{ delay: 2, duration: 2 }}
-                    className="absolute bottom-8 text-[10px] text-white font-mono tracking-[0.3em] uppercase"
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 1.6, duration: 1.2 }}
+                    className="absolute bottom-8 inset-x-4 z-30 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-[10px] font-mono tracking-[0.26em] uppercase"
                   >
-                    The Youniverse · ItsYouOnline.com
-                  </motion.p>
-                  <button
-                    type="button"
-                    data-atom="Sign in as Owner to enter your Homeverse"
-                    onClick={() => {
-                      setLoginFromSubdomain(null);
-                      setOwnerLoginInitialMode("password");
-                      setIsLoginModalOpen(true);
-                    }}
-                    className="fixed bottom-6 right-6 z-30 rounded-full border border-white/15 bg-black/70 px-3.5 py-1.5 text-[11px] font-mono text-white/60 hover:text-cyan-300 hover:border-cyan-500/40 backdrop-blur-md transition-colors cursor-pointer"
-                  >
-                    Owner Sign In
-                  </button>
+                    <span className="text-white/20">The Youniverse · ItsYouOnline.com</span>
+                    <span aria-hidden="true" className="text-white/15">·</span>
+                    <a
+                      href={resolveFoundingMembershipsUrl("/founding-angels")}
+                      onClick={(e) => {
+                        const target = resolveFoundingMembershipsUrl("/founding-angels");
+                        if (target.startsWith("/")) {
+                          e.preventDefault();
+                          window.history.pushState({}, "", target);
+                          setCurrentPath(target);
+                        }
+                      }}
+                      data-testid="gateway-founding-memberships-link"
+                      className="text-white/35 hover:text-amber-200/85 transition-colors whitespace-nowrap py-1 px-1 touch-manipulation"
+                    >
+                      Founding Memberships
+                    </a>
+                  </motion.div>
                 </motion.div>
               )}
 
@@ -1043,6 +1112,16 @@ const App: React.FC = () => {
                 >
                   Portals
                 </a>
+                {serverEntitlements?.foundingAngel?.isMember !== true && (
+                  <a
+                    href={resolveFoundingMembershipsUrl("/founding-angels")}
+                    data-testid="os-founding-memberships-link"
+                    className="ml-1 rounded-md bg-amber-400/15 border border-amber-300/30 px-2 py-0.5 text-[10px] text-amber-200 hover:bg-amber-400/25 hover:text-amber-100 transition-colors"
+                    title="Explore Founding Memberships"
+                  >
+                    Founding
+                  </a>
+                )}
               </div>
             )}
 
