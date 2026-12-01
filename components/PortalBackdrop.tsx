@@ -8,15 +8,19 @@ interface PortalBackdropProps {
 
 export const PortalBackdrop: React.FC<PortalBackdropProps> = ({ children }) => {
   return (
-    <div className="fixed inset-0 w-screen h-screen bg-cover bg-center welcome-screen-background overflow-hidden">
+    <div className="fixed inset-0 w-screen h-screen bg-center welcome-screen-background overflow-hidden">
       <div className="absolute inset-0" style={{ pointerEvents: 'none', zIndex: 1 }}>
         <AsmrBackground />
       </div>
-      <div className="absolute inset-0" style={{ pointerEvents: 'none', zIndex: 10 }}>
+      <div
+        className="absolute inset-0 flex items-center justify-center"
+        style={{ pointerEvents: 'none', zIndex: 10 }}
+      >
         <img
           src="/assets/images/you.png"
           alt=""
-          className="w-full h-full object-cover"
+          data-testid="portal-backdrop-image"
+          className="w-[86vw] h-auto object-contain md:w-full md:h-full md:object-cover"
           style={{ mixBlendMode: 'screen' }}
         />
       </div>
