@@ -126,22 +126,22 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
 
                     try {
                         const { showSpeechBubble } = await import('./speechBubbleUtils');
-                        
+
                         // Check if we've already explained this exact context
                         if (explainedContextsRef.current.has(context)) {
                             // Don't repeat the same hint if we've already done it, to avoid spam
-                            return; 
+                            return;
                         }
 
                         // We import the AI generator
                         const { generateOneAiHint } = await import('../lib/oneai');
-                        
+
                         // Show a thinking indicator? Not necessary if fast.
                         const memoryContext = archiveSessionRef.current?.getMemoryContextSummary(
                             activeHandleRef.current
                         );
                         const aiHint = await generateOneAiHint(context, memoryContext);
-                        
+
                         explainedContextsRef.current.add(context);
                         // Prevent the cache from growing infinitely
                         if (explainedContextsRef.current.size > 50) {
@@ -227,7 +227,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                         activeHandleRef.current
                     );
                     const aiHint = await generateOneAiHint(context, memoryContext);
-                    
+
                     explainedContextsRef.current.add(context);
                     if (explainedContextsRef.current.size > 50) {
                         const firstItem = explainedContextsRef.current.values().next().value;
@@ -794,13 +794,13 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         const unregister = registerBubbleCallback((text) => {
             // Clear ALL previous hover hints, keep only the newest one
             setChatMessages([{
-                    id: `oracle-${Date.now()}`,
-                    text: text,
-                    x: lightRef.current.x,
-                    y: lightRef.current.y - 60, // Above the orb
-                    opacity: 0.9,
-                    life: Math.min(180 + text.length * 1.5, 300) // Capped at ~5 seconds max
-                }]);
+                id: `oracle-${Date.now()}`,
+                text: text,
+                x: lightRef.current.x,
+                y: lightRef.current.y - 60, // Above the orb
+                opacity: 0.9,
+                life: Math.min(180 + text.length * 1.5, 300) // Capped at ~5 seconds max
+            }]);
             lastChatTimeRef.current = Date.now();
         });
         return () => { unregister(); };
@@ -857,7 +857,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         // Draw fog effect (will invert based on background due to difference blend mode)
         // Fog color shifts based on alignment (Redish for Chaos, Blue/White for Order)
         // Note: Since we use difference blend mode, this is tricky, but size changes work well.
-        const fogSize = alignment.score < -20 ? 45 : 30;
+        const fogSize = alignmentRef.current.score < -20 ? 45 : 30;
 
         const fogGradient = ctx.createRadialGradient(
             lightRef.current.x, lightRef.current.y, 0,
