@@ -37,6 +37,19 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
   const [loading, setLoading] = useState(true);
   const [errorState, setErrorState] = useState<PublicErrorState | null>(null);
   const [isRegistryOpen, setIsRegistryOpen] = useState(false);
+  const [isAtomTourDemo, setIsAtomTourDemo] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('atom_tour') === '1';
+  });
+
+  const returnToGatewayUrl = (() => {
+    if (typeof window === 'undefined') return 'https://itsyouonline.com/?atom_tour=return';
+    const host = window.location.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.vercel.app')) {
+      return '/?atom_tour=return';
+    }
+    return 'https://itsyouonline.com/?atom_tour=return';
+  })();
 
   const genesisBadge = Array.isArray(profile?.badges)
     ? profile.badges.find((b: any) => b?.key === 'genesis_001')
@@ -288,6 +301,41 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
         ownerHomeverse={ownerHomeverse}
         onOpenOwnerLogin={onOpenLoginModal}
       />
+
+      {isAtomTourDemo && (
+        <div
+          data-testid="atom-youniverse-tour-banner"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] w-[92vw] max-w-lg rounded-2xl border border-cyan-400/35 bg-[#060913]/95 p-4 backdrop-blur-xl shadow-[0_16px_50px_rgba(0,0,0,0.85)]"
+        >
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
+              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">
+                Atom · Back of House Preview
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsAtomTourDemo(false)}
+              className="text-[10px] font-mono uppercase tracking-wider text-white/45 hover:text-white transition-colors cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+          <p className="text-xs leading-relaxed text-white/85">
+            This is the Public Face of <span className="font-mono text-cyan-200">@{handle}.itsyouonline.com</span>. When you own a Youniverse, use the Sovereign Bridge Orb in the corner to enter Back of House / Owner Face — where Weaver, Oracle, Nexus, NotNotes, and Younique Archives live.
+          </p>
+          <div className="mt-3 flex items-center justify-end gap-2">
+            <a
+              href={returnToGatewayUrl}
+              data-testid="atom-tour-return-gateway"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider text-cyan-100 hover:bg-cyan-500/25 transition-colors"
+            >
+              Return to Portals Gateway -&gt;
+            </a>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

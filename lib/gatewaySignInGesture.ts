@@ -172,3 +172,177 @@ export function createAtLineTripleTapTracker(options?: {
     reset,
   };
 }
+
+/**
+ * Coordinates mobile Gateway gestures without colliding on tap #2:
+ *   - 3 taps anywhere on the Gateway screen within the triple-tap window -> Owner Sign-In
+ *   - 2 taps on the @ Line (when no 3rd tap arrives within ~260ms) -> focus @ Line & skip onboarding
+ */
+export interface GatewayMobileGestureCoordinator {
+  recordTap: (opts: {
+    targetIsAtLine: boolean;
+    now?: number;
+    movementPx?: number;
+  }) => "none" | "triple_tap_signin" | "pending_at_line_double";
+  cancelPendingDoubleTap: () => void;
+  reset: () => void;
+}
+
+export function createGatewayMobileGestureCoordinator(options?: {
+  tripleWindowMs?: number;
+  maxStepMs?: number;
+  maxMovementPx?: number;
+  doubleTapDisambiguationMs?: number;
+  onAtLineDoubleTap?: () => void;
+}): GatewayMobileGestureCoordinator {
+  const tripleWindowMs = options?.tripleWindowMs ?? 700;
+  const maxStepMs = options?.maxStepMs ?? 400;
+  const maxMovementPx = options?.maxMovementPx ?? 24;
+  const doubleTapDisambiguationMs = options?.doubleTapDisambiguationMs ?? 260;
+
+  let tapTimestamps: number[] = [];
+  let atLineConsecutive = 0;
+  let pendingDoubleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const cancelPendingDoubleTap = () => {
+    if (pendingDoubleTimer !== null) {
+      clearTimeout(pendingDoubleTimer);
+      pendingDoubleTimer = null;
+    }
+  };
+
+  const reset = () => {
+    cancelPendingDoubleTap();
+    tapTimestamps = [];
+    atLineConsecutive = 0;
+  };
+
+  const recordTap = (opts: {
+    targetIsAtLine: boolean;
+    now?: number;
+    movementPx?: number;
+  }): "none" | "triple_tap_signin" | "pending_at_line_double" => {
+    const now = opts.now ?? Date.now();
+    const movementPx = opts.movementPx ?? 0;
+
+    if (movementPx > maxMovementPx) {
+      reset();
+      return "none";
+    }
+
+    if (tapTimestamps.length > 0) {
+      const last = tapTimestamps[tapTimestamps.length - 1];
+      if (now - last > maxStepMs || now < last) {
+        cancelPendingDoubleTap();
+        tapTimestamps = [];
+        atLineConsecutive = 0;
+      }
+    }
+
+    tapTimestamps.push(now);
+    tapTimestamps = tapTimestamps.filter((ts) => now - ts <= tripleWindowMs);
+    atLineConsecutive = opts.targetIsAtLine ? atLineConsecutive + 1 : 0;
+
+    if (tapTimestamps.length >= 3) {
+      reset();
+      return "triple_tap_signin";
+    }
+
+    if (tapTimestamps.length === 2 && atLineConsecutive >= 2) {
+      cancelPendingDoubleTap();
+      if (options?.onAtLineDoubleTap) {
+        const cb = options.onAtLineDoubleTap;
+        pendingDoubleTimer = setTimeout(() => {
+          pendingDoubleTimer = null;
+          tapTimestamps = [];
+          atLineConsecutive = 0;
+          cb();
+        }, doubleTapDisambiguationMs);
+      }
+      return "pending_at_line_double";
+    }
+
+    return "none";
+  };
+
+  return {
+    recordTap,
+    cancelPendingDoubleTap,
+    reset,
+  };
+}
+
+/**
+ * Detects a deliberate desktop mouse shake (rapid direction reversals)
+ * used to skip Atom's onboarding tour.
+ */
+export interface MouseShakeDetector {
+  onMove: (x: number, y: number, now?: number) => boolean;
+  reset: () => void;
+}
+
+export function createMouseShakeDetector(options?: {
+  windowMs?: number;
+  minReversals?: number;
+  minTotalTravelPx?: number;
+  minStepDeltaPx?: number;
+}): MouseShakeDetector {
+  const windowMs = options?.windowMs ?? 600;
+  const minReversals = options?.minReversals ?? 4;
+  const minTotalTravelPx = options?.minTotalTravelPx ?? 180;
+  const minStepDeltaPx = options?.minStepDeltaPx ?? 10;
+
+  let lastX: number | null = null;
+  let lastY: number | null = null;
+  let lastDirX = 0;
+  let events: Array<{ ts: number; dist: number; reversal: boolean }> = [];
+
+  const reset = () => {
+    lastX = null;
+    lastY = null;
+    lastDirX = 0;
+    events = [];
+  };
+
+  const onMove = (x: number, y: number, now: number = Date.now()): boolean => {
+    if (lastX === null || lastY === null) {
+      lastX = x;
+      lastY = y;
+      return false;
+    }
+
+    const dx = x - lastX;
+    const dy = y - lastY;
+    lastX = x;
+    lastY = y;
+
+    const dist = Math.hypot(dx, dy);
+    if (dist < minStepDeltaPx) {
+      return false;
+    }
+
+    const dirX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : Math.sign(dy);
+    const reversal = lastDirX !== 0 && dirX !== 0 && dirX !== lastDirX;
+    if (dirX !== 0) {
+      lastDirX = dirX;
+    }
+
+    events.push({ ts: now, dist, reversal });
+    events = events.filter((ev) => now - ev.ts <= windowMs);
+
+    const reversals = events.reduce((acc, ev) => acc + (ev.reversal ? 1 : 0), 0);
+    const totalTravel = events.reduce((acc, ev) => acc + ev.dist, 0);
+
+    if (reversals >= minReversals && totalTravel >= minTotalTravelPx) {
+      reset();
+      return true;
+    }
+
+    return false;
+  };
+
+  return {
+    onMove,
+    reset,
+  };
+}

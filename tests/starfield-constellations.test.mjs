@@ -241,10 +241,12 @@ test("1. Public Starfield Feed enforces strict privacy boundary and accurate wid
     "claimedAt",
     "collectionPointCount",
     "displayName",
+    "foundingTier",
     "handle",
     "id",
     "identityType",
     "publishedWidgetCount",
+    "purchasedYouniverses",
     "status",
   ]);
   assert.strictEqual(testStar.id, "star_test");

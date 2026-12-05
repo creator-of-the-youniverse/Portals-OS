@@ -14,7 +14,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import SubdomainAvailability from "./SubdomainAvailability";
 import { normalizeHandle, isValidHandle } from "../../types/onboarding";
 import { checkHandleAvailability } from "../../services/identityService";
-import { createAtLineTripleTapTracker } from "../../lib/gatewaySignInGesture";
 
 interface AtLineGatewayProps {
   onClaim: (handle: string, email: string) => void;
@@ -22,14 +21,16 @@ interface AtLineGatewayProps {
   isLoading?: boolean;
   claimError?: string | null;
   onSecretSignInTrigger?: () => void;
+  demoHandleValue?: string | null;
+  onUserInteractionSkip?: () => void;
 }
 
 const AtLineGateway: React.FC<AtLineGatewayProps> = ({
   onClaim,
-  onOwnerSignIn,
   isLoading = false,
   claimError = null,
-  onSecretSignInTrigger,
+  demoHandleValue = null,
+  onUserInteractionSkip,
 }) => {
   const [handleInput, setHandleInput] = useState("");
   const [email, setEmail] = useState("");
@@ -38,9 +39,14 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
 
   const handleRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
-  const tripleTapTrackerRef = useRef(createAtLineTripleTapTracker());
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const triggerOwnerSignIn = onOwnerSignIn ?? onSecretSignInTrigger;
+
+  useEffect(() => {
+    if (typeof demoHandleValue === "string") {
+      setHandleInput(demoHandleValue);
+    } else if (demoHandleValue === null) {
+      setHandleInput((prev) => (prev === "atom" ? "" : prev));
+    }
+  }, [demoHandleValue]);
 
   const handleAtSymbolPointerDown = useCallback(
     (_e: React.PointerEvent<HTMLSpanElement>) => {
@@ -98,6 +104,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
 
   const onHandleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (handleLocked) return;
+    onUserInteractionSkip?.();
     const raw = e.target.value.replace(/^@+/, "").replace(/\s/g, "");
     setHandleInput(raw);
   };
@@ -139,36 +146,6 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
           className="relative w-64 sm:w-72"
           data-atom="Type any @handle to enter or claim yours"
           data-testid="at-line-container"
-          onTouchStart={(e) => {
-            if (e.touches.length === 1) {
-              touchStartRef.current = {
-                x: e.touches[0].clientX,
-                y: e.touches[0].clientY,
-              };
-            } else {
-              touchStartRef.current = null;
-              tripleTapTrackerRef.current.reset();
-            }
-          }}
-          onTouchEnd={(e) => {
-            if (!triggerOwnerSignIn || e.changedTouches.length !== 1) {
-              touchStartRef.current = null;
-              return;
-            }
-            const touch = e.changedTouches[0];
-            const start = touchStartRef.current;
-            touchStartRef.current = null;
-            const movementPx = start
-              ? Math.hypot(touch.clientX - start.x, touch.clientY - start.y)
-              : 0;
-            if (tripleTapTrackerRef.current.recordTap(Date.now(), movementPx)) {
-              triggerOwnerSignIn();
-            }
-          }}
-          onTouchCancel={() => {
-            touchStartRef.current = null;
-            tripleTapTrackerRef.current.reset();
-          }}
         >
           
           {/* Background tracker for @ symbol */}

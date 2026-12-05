@@ -12,6 +12,8 @@ const gestureModule = await import(
 const {
   createGatewayDesktopGestureTracker,
   createAtLineTripleTapTracker,
+  createGatewayMobileGestureCoordinator,
+  createMouseShakeDetector,
 } = gestureModule;
 
 test("1. Desktop: Left hold alone does NOT trigger Owner Sign In", () => {
@@ -126,11 +128,84 @@ test("8. Gateway source preserves no-pill design and starfield/constellation com
   );
 
   assert.doesNotMatch(appSource, />\s*Owner Sign In\s*</);
+  assert.doesNotMatch(appSource, /<OnboardingFlow\b/);
+  assert.match(appSource, /<AtomOnboardingTour\b/);
   assert.match(appSource, /createGatewayDesktopGestureTracker/);
+  assert.match(appSource, /createGatewayMobileGestureCoordinator/);
   assert.match(appSource, /data-testid="gateway-founding-memberships-link"/);
   assert.match(appSource, /data-testid="gateway-discord-link"/);
   assert.match(appSource, /https:\/\/discord\.gg\/9WyB8n6jM4/);
-  assert.match(atLineSource, /createAtLineTripleTapTracker/);
   assert.match(atLineSource, /data-testid="at-line-container"/);
   assert.match(desktopSource, /Render Favorite Stars as Constellations/);
+
+  const starfieldSource = fs.readFileSync(
+    path.join(rootDir, "components", "landing", "YouniverseStarfield.tsx"),
+    "utf8",
+  );
+  assert.match(starfieldSource, /data-testid="younique-stat-card"/);
+
+  const publicSource = fs.readFileSync(
+    path.join(rootDir, "components", "PublicYouniverse.tsx"),
+    "utf8",
+  );
+  assert.match(publicSource, /data-testid="atom-youniverse-tour-banner"/);
+});
+
+test("9. Mobile coordinator: @ Line double-tap skips/focuses without triggering Owner Sign In, while screen triple-tap opens Owner Sign In", async () => {
+  let doubleTapCount = 0;
+  const coordinator = createGatewayMobileGestureCoordinator({
+    doubleTapDisambiguationMs: 40,
+    onAtLineDoubleTap: () => {
+      doubleTapCount += 1;
+    },
+  });
+
+  // Double-tap on @ Line with no 3rd tap -> fires onAtLineDoubleTap
+  assert.equal(coordinator.recordTap({ targetIsAtLine: true, now: 1000 }), "none");
+  assert.equal(
+    coordinator.recordTap({ targetIsAtLine: true, now: 1120 }),
+    "pending_at_line_double",
+  );
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(doubleTapCount, 1);
+
+  // Triple-tap on @ Line cancels pending double-tap and triggers Owner Sign In
+  assert.equal(coordinator.recordTap({ targetIsAtLine: true, now: 2000 }), "none");
+  assert.equal(
+    coordinator.recordTap({ targetIsAtLine: true, now: 2100 }),
+    "pending_at_line_double",
+  );
+  assert.equal(
+    coordinator.recordTap({ targetIsAtLine: true, now: 2200 }),
+    "triple_tap_signin",
+  );
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(doubleTapCount, 1);
+
+  // Triple-tap anywhere on screen outside @ Line triggers Owner Sign In
+  assert.equal(coordinator.recordTap({ targetIsAtLine: false, now: 3000 }), "none");
+  assert.equal(coordinator.recordTap({ targetIsAtLine: false, now: 3120 }), "none");
+  assert.equal(
+    coordinator.recordTap({ targetIsAtLine: false, now: 3240 }),
+    "triple_tap_signin",
+  );
+});
+
+test("10. Desktop mouse shake detector skips onboarding only on rapid back-and-forth shake", () => {
+  const shake = createMouseShakeDetector();
+
+  // Smooth single-direction movement does not trigger
+  assert.equal(shake.onMove(100, 100, 1000), false);
+  assert.equal(shake.onMove(180, 100, 1050), false);
+  assert.equal(shake.onMove(260, 100, 1100), false);
+  assert.equal(shake.onMove(340, 100, 1150), false);
+
+  // Rapid direction reversals (>= 4 reversals, >= 180px) triggers shake
+  shake.reset();
+  assert.equal(shake.onMove(200, 200, 2000), false);
+  assert.equal(shake.onMove(260, 200, 2040), false);
+  assert.equal(shake.onMove(200, 200, 2080), false);
+  assert.equal(shake.onMove(260, 200, 2120), false);
+  assert.equal(shake.onMove(200, 200, 2160), false);
+  assert.equal(shake.onMove(260, 200, 2200), true);
 });

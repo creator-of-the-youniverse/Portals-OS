@@ -28,7 +28,7 @@ import { FlowingLight } from "./components/FlowingLight";
 
 // First-Touch Onboarding System
 import AtLineGateway from "./components/gateway/AtLineGateway";
-import OnboardingFlow from "./components/onboarding/OnboardingFlow";
+import AtomOnboardingTour from "./components/gateway/AtomOnboardingTour";
 import VerificationBanner from "./components/onboarding/VerificationBanner";
 import { PortalBackdrop } from "./components/PortalBackdrop";
 import { claimHandle } from "./services/identityService";
@@ -40,7 +40,10 @@ import {
   FoundingAngelsCancel,
 } from "./components/founding-angels";
 import { resolveFoundingMembershipsUrl } from "./lib/foundingTiersCatalog";
-import { createGatewayDesktopGestureTracker } from "./lib/gatewaySignInGesture";
+import {
+  createGatewayDesktopGestureTracker,
+  createGatewayMobileGestureCoordinator,
+} from "./lib/gatewaySignInGesture";
 import { ensureBigBangStorageEpoch } from "./lib/storageEpoch";
 import { GenesisBadge, GenesisCeremonyModal, GenesisRegistryModal, GenesisRegistryPage } from "./components/genesis";
 import {
@@ -726,6 +729,8 @@ const App: React.FC = () => {
   const [isClaimLoading, setIsClaimLoading] = useState(false);
   const [verificationError, setVerificationError] = useState<string | null>(null);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [atomSkipSignal, setAtomSkipSignal] = useState<number>(0);
+  const [atomDemoHandle, setAtomDemoHandle] = useState<string | null>(null);
 
   // Handle gateway claim submission
   const handleGatewayClaim = useCallback(async (handle: string, email: string) => {
@@ -780,14 +785,13 @@ const App: React.FC = () => {
           return;
         }
 
-        // Transition to portal animation then dialogue
+        // Transition through portal animation straight to provisional Homeverse (4-act post-claim dialogue removed)
         setOwnerRole('PROVISIONAL_OWNER');
         setOnboardingPhase('PORTAL_TRANSITION');
         playRandomWelcomeMessage();
 
-        // Brief portal transition animation, then start dialogue
         setTimeout(() => {
-          startOnboardingDialogue();
+          completeOnboardingDialogue();
         }, 1500);
       } else if (result.error === 'payment_required') {
         // Email has already claimed a free Youniverse — redirect to Pay Screen
@@ -976,11 +980,22 @@ const App: React.FC = () => {
     if (!isGatewayGestureActive || typeof window === "undefined") return;
 
     const tracker = createGatewayDesktopGestureTracker();
+    const mobileCoordinator = createGatewayMobileGestureCoordinator({
+      onAtLineDoubleTap: () => {
+        setAtomSkipSignal((s) => s + 1);
+        const input = document.querySelector(
+          '[data-testid="at-line-container"] input'
+        ) as HTMLInputElement | null;
+        input?.focus();
+      },
+    });
+    let touchStart: { x: number; y: number } | null = null;
 
     const handleMouseDown = (e: MouseEvent) => {
       const result = tracker.onMouseDown(e.button, Date.now());
       if (result.trigger) {
         e.preventDefault();
+        setAtomSkipSignal((s) => s + 1);
         openGatewayOwnerSignIn();
       }
     };
@@ -995,24 +1010,72 @@ const App: React.FC = () => {
         e.preventDefault();
       }
       if (result.trigger) {
+        setAtomSkipSignal((s) => s + 1);
         openGatewayOwnerSignIn();
       }
     };
 
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      } else {
+        touchStart = null;
+        mobileCoordinator.reset();
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.changedTouches.length !== 1) {
+        touchStart = null;
+        return;
+      }
+      const touch = e.changedTouches[0];
+      const movementPx = touchStart
+        ? Math.hypot(touch.clientX - touchStart.x, touch.clientY - touchStart.y)
+        : 0;
+      touchStart = null;
+      const targetEl = e.target as HTMLElement | null;
+      const targetIsAtLine = Boolean(
+        targetEl?.closest?.('[data-testid="at-line-container"]')
+      );
+      const outcome = mobileCoordinator.recordTap({
+        targetIsAtLine,
+        now: Date.now(),
+        movementPx,
+      });
+      if (outcome === "triple_tap_signin") {
+        setAtomSkipSignal((s) => s + 1);
+        openGatewayOwnerSignIn();
+      }
+    };
+
+    const handleTouchCancel = () => {
+      touchStart = null;
+      mobileCoordinator.reset();
+    };
+
     const handleWindowBlur = () => {
       tracker.reset();
+      mobileCoordinator.reset();
     };
 
     window.addEventListener("mousedown", handleMouseDown, true);
     window.addEventListener("mouseup", handleMouseUp, true);
     window.addEventListener("contextmenu", handleContextMenu, true);
+    window.addEventListener("touchstart", handleTouchStart, { passive: true, capture: true });
+    window.addEventListener("touchend", handleTouchEnd, { passive: true, capture: true });
+    window.addEventListener("touchcancel", handleTouchCancel, { passive: true, capture: true });
     window.addEventListener("blur", handleWindowBlur);
 
     return () => {
       tracker.reset();
+      mobileCoordinator.reset();
       window.removeEventListener("mousedown", handleMouseDown, true);
       window.removeEventListener("mouseup", handleMouseUp, true);
       window.removeEventListener("contextmenu", handleContextMenu, true);
+      window.removeEventListener("touchstart", handleTouchStart, true);
+      window.removeEventListener("touchend", handleTouchEnd, true);
+      window.removeEventListener("touchcancel", handleTouchCancel, true);
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [isGatewayGestureActive, openGatewayOwnerSignIn]);
@@ -1114,8 +1177,8 @@ const App: React.FC = () => {
           <ClaimYouniverse key="claim" />
         ) : showPublicYouniverse ? (
           <PublicYouniverse key="youniverse" handle={identity?.username || ''} onOpenLoginModal={enterSubdomainOs} />
-        ) : showGateway || showPortalTransition || showOnboardingDialogue ? (
-          /* ── FIRST-TOUCH ONBOARDING WRAPPED IN PORTAL ── */
+        ) : showGateway || showPortalTransition ? (
+          /* ── FIRST-TOUCH GATEWAY WRAPPED IN PORTAL ── */
           <PortalBackdrop
             key="onboarding-portal"
             passthroughContentContainer={showGateway}
@@ -1129,6 +1192,12 @@ const App: React.FC = () => {
                 starOverrides={userStarOverrides}
                 newlyClaimedHandle={newlyClaimedStarHandle}
                 onSelectStar={handleStarSelect}
+                onStarInsight={(star) => {
+                  const portfolioCount = star.purchasedYouniverses?.length || 1;
+                  showSpeechBubble(
+                    `@${star.handle} is ${star.displayName}'s Homeverse (${portfolioCount} Youniverse${portfolioCount === 1 ? "" : "s"}, ${star.publishedWidgetCount} published widget${star.publishedWidgetCount === 1 ? "" : "s"}). Double-tap to open their Younique Stat Card.`
+                  );
+                }}
                 onConstellationsChange={handleConstellationsChange}
               />
             }
@@ -1146,6 +1215,8 @@ const App: React.FC = () => {
                     onOwnerSignIn={openGatewayOwnerSignIn}
                     isLoading={isClaimLoading}
                     claimError={claimError}
+                    demoHandleValue={atomDemoHandle}
+                    onUserInteractionSkip={() => setAtomSkipSignal((s) => s + 1)}
                     onSecretSignInTrigger={() => {
                       setLoginFromSubdomain(null);
                       setOwnerLoginInitialMode("password");
@@ -1231,22 +1302,6 @@ const App: React.FC = () => {
                       {onboarding.handle}.itsyouonline.com
                     </motion.p>
                   </motion.div>
-                </motion.div>
-              )}
-
-              {showOnboardingDialogue && (
-                <motion.div
-                  key="onboarding-dialogue"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.8 }}
-                  className="w-full flex flex-col items-center justify-center relative z-20"
-                >
-                  <OnboardingFlow
-                    handle={onboarding.handle}
-                    email={onboarding.email}
-                    onComplete={handleOnboardingComplete}
-                  />
                 </motion.div>
               )}
             </AnimatePresence>
@@ -1509,6 +1564,18 @@ const App: React.FC = () => {
       <GenesisRegistryModal
         isOpen={isGenesisRegistryOpen}
         onClose={() => setGenesisRegistryOpen(false)}
+      />
+      <AtomOnboardingTour
+        isGatewayActive={showGateway && !isGenesisRegistryRoute && !isResetPasswordRoute}
+        isFoundingOfferRoute={isFoundingAngelsOffer}
+        isSignedIn={landingSignedIn}
+        externalSkipSignal={atomSkipSignal}
+        onNavigate={(path) => {
+          window.history.pushState({}, "", path);
+          setCurrentPath(path.split("?")[0].toLowerCase().replace(/\/+$/, "") || "/");
+        }}
+        onSkip={() => setAtomDemoHandle(null)}
+        onDemoInputChange={setAtomDemoHandle}
       />
       <FlowingLight
         className="fixed inset-0 z-[10001] pointer-events-none bg-transparent"

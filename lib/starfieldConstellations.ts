@@ -35,7 +35,21 @@ const VALID_CONSTELLATION_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/g;
 const textEncoder = new TextEncoder();
 
+function isUndefinedColumnError(err: any): boolean {
+  return (
+    err?.code === "42703" ||
+    /column .* does not exist/i.test(String(err?.message ?? ""))
+  );
+}
+
 export type PublicStarStatus = "verified" | "pending";
+
+export interface PurchasedYouniverseSummary {
+  handle: string;
+  displayName: string;
+  isHomeverse: boolean;
+  publishedWidgetCount: number;
+}
 
 export interface PublicStarDTO {
   id: string;
@@ -46,6 +60,10 @@ export interface PublicStarDTO {
   status: PublicStarStatus;
   publishedWidgetCount: number;
   collectionPointCount: number;
+  /** All Youniverses owned by this Homeverse's human (Homeverse + additional purchased Youniverses). */
+  purchasedYouniverses?: PurchasedYouniverseSummary[];
+  /** Public Founding tier badge if this Homeverse holds an active Founding Membership. */
+  foundingTier?: string | null;
 }
 
 export interface StarWidgetCounts {
@@ -224,15 +242,133 @@ export async function listPublicStars(
     }
   }
 
-  const stars: PublicStarDTO[] = [];
+  // Optional Homeverse grouping & Founding badge enrichment (fail-soft if tables absent in mocks/legacy DBs)
+  const associationsByIdentityId = new Map<
+    string,
+    { humanId: string; isHomeverse: boolean }
+  >();
+  try {
+    const assocRows = await sql`
+      SELECT human_id, identity_id, is_homeverse
+      FROM human_youniverse_associations
+      WHERE role = 'owner'
+        AND revoked_at IS NULL
+        AND verification_status IN ('verified', 'pending')
+      ORDER BY is_homeverse DESC, created_at ASC
+    `;
+    if (Array.isArray(assocRows)) {
+      for (const aRow of assocRows) {
+        const iid = aRow?.identity_id ? String(aRow.identity_id) : "";
+        const hid = aRow?.human_id ? String(aRow.human_id) : "";
+        if (!iid || !hid) continue;
+        associationsByIdentityId.set(iid, {
+          humanId: hid,
+          isHomeverse: aRow?.is_homeverse === true,
+        });
+      }
+    }
+  } catch (err: any) {
+    if (!isUndefinedTableError(err) && !isUndefinedColumnError(err)) {
+      throw err;
+    }
+  }
+
+  const foundingTierByIdentityId = new Map<string, string>();
+  try {
+    const foundingRows = await sql`
+      SELECT identity_id, founding_tier
+      FROM public.founding_angel_memberships
+      WHERE status = 'active'
+    `;
+    if (Array.isArray(foundingRows)) {
+      for (const fRow of foundingRows) {
+        const iid = fRow?.identity_id ? String(fRow.identity_id) : "";
+        if (!iid) continue;
+        const rawTier = String(fRow?.founding_tier ?? "founding_angel");
+        const label =
+          rawTier === "founding_cherubim"
+            ? "Founding Cherubim"
+            : rawTier === "founding_archangel"
+              ? "Founding Archangel"
+              : "Founding Angel";
+        foundingTierByIdentityId.set(iid, label);
+      }
+    }
+  } catch (err: any) {
+    if (!isUndefinedTableError(err) && !isUndefinedColumnError(err)) {
+      throw err;
+    }
+  }
+
+  // Build candidate DTOs keyed by identity_id so each human's Homeverse becomes 1 star
+  // carrying their full Younique Portfolio in purchasedYouniverses.
+  interface CandidateEntry {
+    identityId: string;
+    dto: PublicStarDTO;
+    humanId: string | null;
+    isHomeverse: boolean;
+  }
+
+  const candidates: CandidateEntry[] = [];
   if (Array.isArray(identityRows)) {
     for (const row of identityRows) {
       const id = row?.identity_id ? String(row.identity_id) : "";
       const dto = buildPublicStarDTO(row, id ? countsByIdentityId.get(id) : undefined, nowMs);
-      if (dto) {
-        stars.push(dto);
-      }
+      if (!dto) continue;
+      const assoc = id ? associationsByIdentityId.get(id) : undefined;
+      candidates.push({
+        identityId: id,
+        dto,
+        humanId: assoc?.humanId ?? null,
+        isHomeverse: assoc?.isHomeverse ?? true,
+      });
     }
+  }
+
+  const byHumanId = new Map<string, CandidateEntry[]>();
+  const ungrouped: CandidateEntry[] = [];
+  for (const entry of candidates) {
+    if (entry.humanId) {
+      const list = byHumanId.get(entry.humanId) ?? [];
+      list.push(entry);
+      byHumanId.set(entry.humanId, list);
+    } else {
+      ungrouped.push(entry);
+    }
+  }
+
+  const stars: PublicStarDTO[] = [];
+  const finalizeGroup = (group: CandidateEntry[]) => {
+    const primary = group.find((e) => e.isHomeverse) ?? group[0];
+    if (!primary) return;
+    const ordered = [primary, ...group.filter((e) => e !== primary)];
+    const purchasedYouniverses: PurchasedYouniverseSummary[] = ordered.map((e) => ({
+      handle: e.dto.handle,
+      displayName: e.dto.displayName,
+      isHomeverse: e === primary,
+      publishedWidgetCount: e.dto.publishedWidgetCount,
+    }));
+    const totalWidgets = ordered.reduce((acc, e) => acc + e.dto.publishedWidgetCount, 0);
+    const totalCollectionPoints = ordered.reduce((acc, e) => acc + e.dto.collectionPointCount, 0);
+    const foundingTier =
+      ordered
+        .map((e) => foundingTierByIdentityId.get(e.identityId))
+        .find((t) => Boolean(t)) ?? null;
+
+    stars.push({
+      ...primary.dto,
+      publishedWidgetCount: totalWidgets,
+      collectionPointCount: totalCollectionPoints,
+      purchasedYouniverses,
+      foundingTier,
+    });
+  };
+
+  for (const group of byHumanId.values()) {
+    finalizeGroup(group);
+  }
+  for (const single of ungrouped) {
+    finalizeGroup([single]);
   }
 
   return {
