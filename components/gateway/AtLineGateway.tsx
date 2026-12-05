@@ -21,6 +21,7 @@ interface AtLineGatewayProps {
   onOwnerSignIn?: () => void;
   isLoading?: boolean;
   claimError?: string | null;
+  onSecretSignInTrigger?: () => void;
 }
 
 const AtLineGateway: React.FC<AtLineGatewayProps> = ({
@@ -28,6 +29,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
   onOwnerSignIn,
   isLoading = false,
   claimError = null,
+  onSecretSignInTrigger,
 }) => {
   const [handleInput, setHandleInput] = useState("");
   const [email, setEmail] = useState("");
@@ -38,6 +40,14 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
   const emailRef = useRef<HTMLInputElement>(null);
   const tripleTapTrackerRef = useRef(createAtLineTripleTapTracker());
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const triggerOwnerSignIn = onOwnerSignIn ?? onSecretSignInTrigger;
+
+  const handleAtSymbolPointerDown = useCallback(
+    (_e: React.PointerEvent<HTMLSpanElement>) => {
+      handleRef.current?.focus();
+    },
+    []
+  );
 
   // Auto-focus the @ line on mount
   useEffect(() => {
@@ -115,14 +125,14 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
   const normalized = normalizeHandle(handleInput);
 
   return (
-    <div className="flex flex-col items-center justify-center w-full min-h-[400px]">
+    <div className="flex flex-col items-center justify-center w-full min-h-[400px] pointer-events-none">
       
       {/* ── THE @ LINE ── */}
       <motion.div
         initial={{ opacity: 0, height: 0, scale: 0.9 }}
         animate={{ opacity: 1, height: "auto", scale: 1 }}
         transition={{ duration: 0.6, ease: "easeOut" }}
-        className="flex flex-col items-center justify-center w-full relative z-20"
+        className="flex flex-col items-center justify-center w-full max-w-md relative z-20 pointer-events-auto"
       >
         {/* Smaller, centered container */}
         <div
@@ -141,7 +151,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
             }
           }}
           onTouchEnd={(e) => {
-            if (!onOwnerSignIn || e.changedTouches.length !== 1) {
+            if (!triggerOwnerSignIn || e.changedTouches.length !== 1) {
               touchStartRef.current = null;
               return;
             }
@@ -152,7 +162,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
               ? Math.hypot(touch.clientX - start.x, touch.clientY - start.y)
               : 0;
             if (tripleTapTrackerRef.current.recordTap(Date.now(), movementPx)) {
-              onOwnerSignIn();
+              triggerOwnerSignIn();
             }
           }}
           onTouchCancel={() => {
@@ -163,9 +173,12 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
           
           {/* Background tracker for @ symbol */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none font-mono text-xl tracking-wide">
-            {/* The pulsing @ symbol */}
+            {/* The pulsing @ symbol (triple-tap on mobile opens Owner Sign In) */}
             <motion.span
-              className="text-white/60 select-none mr-2"
+              data-at-symbol="true"
+              data-starfield-gesture="true"
+              onPointerDown={handleAtSymbolPointerDown}
+              className="text-white/60 select-none mr-2 pointer-events-auto cursor-pointer relative z-20 px-1 py-1"
               animate={{
                 opacity: handleInput.length > 0 ? 1 : [0.4, 0.8, 0.4],
                 textShadow: handleInput.length > 0

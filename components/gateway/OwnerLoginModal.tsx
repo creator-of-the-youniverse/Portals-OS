@@ -83,7 +83,11 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
       if (result.ok) {
         const verified = await verifyContextAfterAuth(handle);
         if (!verified) return;
-        setSuccessMessage('Authenticated. Transitioning to Sovereign OS...');
+        setSuccessMessage(
+          handle
+            ? 'Authenticated. Transitioning to Sovereign OS...'
+            : 'Signed in. Illuminating your constellations...'
+        );
         setTimeout(() => {
           onLoginSuccess('', { homeverseHandle: result.homeverseHandle });
           onClose();
@@ -234,7 +238,7 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                   ? `@${handle}.itsyouonline.com`
                   : fromSubdomain
                     ? `Signing in from @${fromSubdomain} → entering your Homeverse`
-                    : 'Sign in to enter your Homeverse'}
+                    : 'Sign in to illuminate your constellations'}
               </p>
             </div>
           </div>

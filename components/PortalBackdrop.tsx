@@ -4,9 +4,15 @@ import "./WelcomeScreen.css";
 
 interface PortalBackdropProps {
   children: React.ReactNode;
+  overlay?: React.ReactNode;
+  passthroughContentContainer?: boolean;
 }
 
-export const PortalBackdrop: React.FC<PortalBackdropProps> = ({ children }) => {
+export const PortalBackdrop: React.FC<PortalBackdropProps> = ({
+  children,
+  overlay,
+  passthroughContentContainer = false,
+}) => {
   return (
     <div className="fixed inset-0 w-screen h-screen bg-black overflow-hidden">
       {/* ASMR particle background running full-screen underneath */}
@@ -43,8 +49,12 @@ export const PortalBackdrop: React.FC<PortalBackdropProps> = ({ children }) => {
           style={{ mixBlendMode: 'screen' }}
         />
       </div>
-
-      <div className="relative z-20 w-full h-full flex flex-col items-center justify-center">
+      {overlay}
+      <div
+        className={`relative z-20 w-full h-full flex flex-col items-center justify-center ${
+          passthroughContentContainer ? "pointer-events-none" : ""
+        }`}
+      >
         {children}
       </div>
     </div>

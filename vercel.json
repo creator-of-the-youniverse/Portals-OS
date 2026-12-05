@@ -9,6 +9,14 @@
             "destination": "/api/auth/:group--:leaf"
         },
         {
+            "source": "/api/youniverse/stars",
+            "destination": "/api/youniverse/_starfield/stars"
+        },
+        {
+            "source": "/api/youniverse/constellations",
+            "destination": "/api/youniverse/_starfield/constellations"
+        },
+        {
             "source": "/((?!api/).*)",
             "destination": "/index.html"
         }
