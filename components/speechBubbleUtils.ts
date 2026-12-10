@@ -3,7 +3,20 @@
  */
 
 
+export interface InteractiveTourBubble {
+    id: string;
+    speaker?: string;
+    text: string;
+    nextLabel: string;
+    stepIndex: number;
+    totalSteps: number;
+    onNext: () => void;
+    onSkip: () => void;
+}
+
 const listeners = new Set<(text: string) => void>();
+const tourBubbleListeners = new Set<(bubble: InteractiveTourBubble | null) => void>();
+let currentTourBubble: InteractiveTourBubble | null = null;
 
 /**
  * Register callback for adding speech bubbles
@@ -12,6 +25,19 @@ const listeners = new Set<(text: string) => void>();
 export const registerBubbleCallback = (callback: (text: string) => void) => {
     listeners.add(callback);
     return () => listeners.delete(callback);
+};
+
+export const registerTourBubbleCallback = (
+    callback: (bubble: InteractiveTourBubble | null) => void
+) => {
+    tourBubbleListeners.add(callback);
+    callback(currentTourBubble);
+    return () => tourBubbleListeners.delete(callback);
+};
+
+export const setInteractiveTourBubble = (bubble: InteractiveTourBubble | null) => {
+    currentTourBubble = bubble;
+    tourBubbleListeners.forEach(callback => callback(bubble));
 };
 
 /**

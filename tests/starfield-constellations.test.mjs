@@ -1101,3 +1101,26 @@ test("10. Clicking a star resolves the target Youniverse public-facing URL acros
   assert.strictEqual(buildPublicYouniverseUrl("", "itsyouonline.com"), "");
   assert.strictEqual(buildPublicYouniverseUrl("bad handle!", "itsyouonline.com"), "");
 });
+
+test("11. Continuous drag-to-collect chains multiple Youniverse stars into a single constellation until release", () => {
+  const zone = computePortalExclusionZone(1280, 800);
+  const positions = {
+    alpha: { x: 100, y: 120 },
+    beta: { x: 180, y: 140 },
+    gamma: { x: 260, y: 170 },
+    delta: { x: 340, y: 200 },
+  };
+  let state = { constellations: [], starOverrides: {} };
+
+  // Sweep alpha -> beta -> gamma -> delta before releasing
+  state = linkOrMergeStarsIntoConstellation(state, "alpha", "beta", positions, zone);
+  state = linkOrMergeStarsIntoConstellation(state, "beta", "gamma", positions, zone);
+  state = linkOrMergeStarsIntoConstellation(state, "gamma", "delta", positions, zone);
+
+  assert.strictEqual(state.constellations.length, 1);
+  assert.deepStrictEqual(
+    state.constellations[0].starHandles.slice().sort(),
+    ["alpha", "beta", "delta", "gamma"]
+  );
+  assert.strictEqual(state.constellations[0].lines.length, 3);
+});

@@ -48,6 +48,9 @@ interface ActiveDragState {
   moved: boolean;
   chordCancelled: boolean;
   hoverTargetHandle: string | null;
+  lastCollectedHandle: string;
+  collectedSet: Set<string>;
+  didCollectDuringDrag: boolean;
   groupSnapshot: Record<string, { x: number; y: number }>;
 }
 
@@ -594,10 +597,13 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         ? findConstellationForStar(constellationsRef.current, hitStar.handle)
         : null;
       const snapshot: Record<string, { x: number; y: number }> = {};
+      const collectedSet = new Set<string>([hitStar.handle.toLowerCase()]);
       if (parentGroup) {
         for (const member of parentGroup.starHandles) {
-          const b = bodiesRef.current.get(member.toLowerCase());
-          if (b) snapshot[member.toLowerCase()] = { x: b.x, y: b.y };
+          const m = member.toLowerCase();
+          collectedSet.add(m);
+          const b = bodiesRef.current.get(m);
+          if (b) snapshot[m] = { x: b.x, y: b.y };
         }
       }
       dragRef.current = {
@@ -613,18 +619,25 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         moved: false,
         chordCancelled: false,
         hoverTargetHandle: null,
+        lastCollectedHandle: hitStar.handle.toLowerCase(),
+        collectedSet,
+        didCollectDuringDrag: false,
         groupSnapshot: snapshot,
       };
     } else if (hitLineGroup) {
       const snapshot: Record<string, { x: number; y: number }> = {};
+      const collectedSet = new Set<string>();
       for (const member of hitLineGroup.starHandles) {
-        const b = bodiesRef.current.get(member.toLowerCase());
-        if (b) snapshot[member.toLowerCase()] = { x: b.x, y: b.y };
+        const m = member.toLowerCase();
+        collectedSet.add(m);
+        const b = bodiesRef.current.get(m);
+        if (b) snapshot[m] = { x: b.x, y: b.y };
       }
+      const primaryHandle = hitLineGroup.starHandles[0]?.toLowerCase() ?? "";
       dragRef.current = {
         pointerId: e.pointerId,
         mode: "constellation",
-        handle: hitLineGroup.starHandles[0]?.toLowerCase() ?? "",
+        handle: primaryHandle,
         clickedStarHandle: null,
         constellationId: hitLineGroup.id,
         startX: x,
@@ -634,6 +647,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         moved: false,
         chordCancelled: false,
         hoverTargetHandle: null,
+        lastCollectedHandle: primaryHandle,
+        collectedSet,
+        didCollectDuringDrag: false,
         groupSnapshot: snapshot,
       };
     }
@@ -669,6 +685,39 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       drag.lastX = x;
       drag.lastY = y;
 
+      const collectStarDuringDrag = (targetHandle: string) => {
+        const targetLower = targetHandle.toLowerCase();
+        if (drag.collectedSet.has(targetLower)) return;
+        const positions = snapshotPositionsPx();
+        const nextState = linkOrMergeStarsIntoConstellation(
+          {
+            constellations: constellationsRef.current,
+            starOverrides: starOverridesRef.current,
+          },
+          drag.lastCollectedHandle,
+          targetLower,
+          positions,
+          zone
+        );
+        constellationsRef.current = nextState.constellations;
+        starOverridesRef.current = nextState.starOverrides;
+        drag.lastCollectedHandle = targetLower;
+        drag.didCollectDuringDrag = true;
+        drag.hoverTargetHandle = targetLower;
+
+        const mergedGroup = findConstellationForStar(nextState.constellations, drag.handle);
+        if (mergedGroup) {
+          for (const m of mergedGroup.starHandles) {
+            drag.collectedSet.add(m.toLowerCase());
+          }
+          if (drag.mode === "constellation") {
+            drag.constellationId = mergedGroup.id;
+          }
+        } else {
+          drag.collectedSet.add(targetLower);
+        }
+      };
+
       if (drag.mode === "star") {
         const body = bodiesRef.current.get(drag.handle);
         if (body) {
@@ -678,11 +727,13 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           body.targetX = safe.x;
           body.targetY = safe.y;
           const snapTarget = findStarAt(safe.x, safe.y, MERGE_SNAP_RADIUS_PX, drag.handle);
-          drag.hoverTargetHandle = snapTarget?.handle ?? null;
+          if (snapTarget && !drag.collectedSet.has(snapTarget.handle.toLowerCase())) {
+            collectStarDuringDrag(snapTarget.handle);
+          } else {
+            drag.hoverTargetHandle = snapTarget?.handle ?? null;
+          }
         }
       } else if (drag.mode === "constellation") {
-        const group = constellationsRef.current.find((c) => c.id === drag.constellationId);
-        const excludeSet = new Set(group?.starHandles.map((h) => h.toLowerCase()) ?? []);
         Object.entries(drag.groupSnapshot).forEach(([member, origin]) => {
           const body = bodiesRef.current.get(member);
           if (!body) return;
@@ -698,14 +749,18 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           let snapTarget: StarPhysicsBody | null = null;
           let bestDist = MERGE_SNAP_RADIUS_PX;
           bodiesRef.current.forEach((candidate, ch) => {
-            if (excludeSet.has(ch)) return;
+            if (drag.collectedSet.has(ch)) return;
             const d = Math.hypot(candidate.x - primaryBody.x, candidate.y - primaryBody.y);
             if (d <= bestDist) {
               bestDist = d;
               snapTarget = candidate;
             }
           });
-          drag.hoverTargetHandle = (snapTarget as StarPhysicsBody | null)?.handle ?? null;
+          if (snapTarget) {
+            collectStarDuringDrag((snapTarget as StarPhysicsBody).handle);
+          } else {
+            drag.hoverTargetHandle = null;
+          }
         }
       }
       return;
@@ -782,20 +837,21 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
 
     let nextState = currentState;
 
-    if (drag.hoverTargetHandle) {
-      // Snap dragged star/constellation into target star's constellation
+    if (drag.hoverTargetHandle && !drag.collectedSet.has(drag.hoverTargetHandle.toLowerCase())) {
       nextState = linkOrMergeStarsIntoConstellation(
         currentState,
-        drag.handle,
+        drag.lastCollectedHandle,
         drag.hoverTargetHandle,
         positions,
         zone
       );
-    } else if (drag.mode === "star") {
+    }
+
+    if (drag.mode === "star") {
       const body = bodiesRef.current.get(drag.handle);
       if (body) {
         nextState = updateSingleStarOverride(
-          currentState,
+          nextState,
           drag.handle,
           body.x,
           body.y,
@@ -806,7 +862,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       const dx = drag.lastX - drag.startX;
       const dy = drag.lastY - drag.startY;
       nextState = translateConstellationGroup(
-        currentState,
+        nextState,
         drag.constellationId,
         dx,
         dy,
