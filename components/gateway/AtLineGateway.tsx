@@ -23,6 +23,11 @@ interface AtLineGatewayProps {
   onSecretSignInTrigger?: () => void;
   demoHandleValue?: string | null;
   onUserInteractionSkip?: () => void;
+  compactMobile?: boolean;
+  isMobileExpanded?: boolean;
+  atLineWidthPx?: number;
+  onExpandMobile?: () => void;
+  onCollapseMobile?: () => void;
 }
 
 const AtLineGateway: React.FC<AtLineGatewayProps> = ({
@@ -31,6 +36,11 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
   claimError = null,
   demoHandleValue = null,
   onUserInteractionSkip,
+  compactMobile = false,
+  isMobileExpanded = false,
+  atLineWidthPx,
+  onExpandMobile,
+  onCollapseMobile,
 }) => {
   const [handleInput, setHandleInput] = useState("");
   const [email, setEmail] = useState("");
@@ -55,11 +65,12 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
     []
   );
 
-  // Auto-focus the @ line on mount
+  // Auto-focus the @ line on mount (skip on compact mobile so keyboard stays hidden until tapped)
   useEffect(() => {
+    if (compactMobile && !isMobileExpanded) return;
     const t = setTimeout(() => handleRef.current?.focus(), 800);
     return () => clearTimeout(t);
-  }, []);
+  }, [compactMobile, isMobileExpanded]);
 
   // Focus email field when it appears
   useEffect(() => {
@@ -130,26 +141,39 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
   };
 
   const normalized = normalizeHandle(handleInput);
+  const isCompactCollapsed = compactMobile && !isMobileExpanded;
 
   return (
-    <div className="flex flex-col items-center justify-center w-full min-h-[400px] pointer-events-none">
-      
-      {/* ── THE @ LINE ── */}
+    <div className="relative flex flex-col items-center justify-center pointer-events-none">
+
+      {/* ── THE @ LINE (stays anchored exactly to portal center) ── */}
       <motion.div
-        initial={{ opacity: 0, height: 0, scale: 0.9 }}
-        animate={{ opacity: 1, height: "auto", scale: 1 }}
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.6, ease: "easeOut" }}
-        className="flex flex-col items-center justify-center w-full max-w-md relative z-20 pointer-events-auto"
+        className="relative flex flex-col items-center justify-center z-20 pointer-events-auto"
       >
-        {/* Smaller, centered container */}
+        {/* Centered @ line container */}
         <div
-          className="relative w-64 sm:w-72"
+          className={`relative transition-all duration-300 ease-out ${atLineWidthPx ? "" : "w-64 sm:w-72"}`}
+          style={{ width: atLineWidthPx ? `${atLineWidthPx}px` : undefined }}
           data-atom="Type any @handle to enter or claim yours"
           data-testid="at-line-container"
+          data-starfield-gesture="true"
+          onClick={() => {
+            if (isCompactCollapsed) {
+              onExpandMobile?.();
+              setTimeout(() => handleRef.current?.focus(), 120);
+            }
+          }}
         >
-          
+
           {/* Background tracker for @ symbol */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none font-mono text-xl tracking-wide">
+          <div
+            className={`absolute inset-0 flex items-center justify-center pointer-events-none font-mono tracking-wide ${
+              isCompactCollapsed ? "text-base" : "text-xl"
+            }`}
+          >
             {/* The pulsing @ symbol (triple-tap on mobile opens Owner Sign In) */}
             <motion.span
               data-at-symbol="true"
@@ -170,7 +194,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
             >
               @
             </motion.span>
-            
+
             {/* Invisible mirror of the input to push the @ symbol to the left */}
             <span className="text-transparent whitespace-pre">{handleInput || (showEmailField ? " " : "")}</span>
           </div>
@@ -181,12 +205,18 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
             type="text"
             value={handleInput}
             onChange={onHandleChange}
+            onFocus={() => {
+              if (isCompactCollapsed) onExpandMobile?.();
+            }}
             onKeyDown={onHandleKeyDown}
             disabled={handleLocked || isLoading}
-            placeholder={handleInput === "" ? "      " : ""} // spaces to make room for @ when empty
+            aria-label="Enter @handle to enter or claim your Youniverse"
+            placeholder={handleInput === "" ? "      " : ""}
             autoComplete="off"
             spellCheck={false}
-            className="w-full bg-transparent border-none px-0 text-white font-mono text-xl tracking-wide py-3 focus:outline-none placeholder:text-transparent text-center caret-cyan-400 selection:bg-cyan-900/50"
+            className={`w-full bg-transparent border-none px-0 text-white font-mono tracking-wide focus:outline-none placeholder:text-transparent text-center caret-cyan-400 selection:bg-cyan-900/50 ${
+              isCompactCollapsed ? "text-base py-1.5" : "text-xl py-3"
+            }`}
             style={{ caretColor: "#22d3ee" }}
           />
 
@@ -200,109 +230,127 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
           />
         </div>
 
-      {/* ── AVAILABILITY INDICATOR ── */}
-      <AnimatePresence>
-        {handleInput.length >= 3 && (
-          <motion.div
-            initial={{ opacity: 0, height: 0, marginTop: 0 }}
-            animate={{ opacity: 1, height: "auto", marginTop: 12 }}
-            exit={{ opacity: 0, height: 0, marginTop: 0 }}
-            transition={{ duration: 0.3 }}
-          >
-            <SubdomainAvailability rawInput={handleInput} />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── EMAIL COLLECTION (Step 1B) ── */}
-      <AnimatePresence>
-        {showEmailField && (
-          <motion.div
-            initial={{ opacity: 0, y: -8, height: 0 }}
-            animate={{ opacity: 1, y: 0, height: "auto" }}
-            exit={{ opacity: 0, y: -8, height: 0 }}
-            transition={{ duration: 0.4, ease: "easeOut" }}
-            className="w-full max-w-md mt-6"
-          >
-            <p className="text-xs text-white/30 font-mono tracking-wide mb-2 text-center">
-              enter your email to claim your domain
-            </p>
-            <div className="relative">
-              <input
-                ref={emailRef}
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={onEmailKeyDown}
-                disabled={isLoading}
-                placeholder="email@address.com"
-                autoComplete="email"
-                className="w-full bg-transparent border-none text-white font-mono text-sm tracking-wide px-4 py-2.5 focus:outline-none placeholder:text-white/20 caret-cyan-400 text-center selection:bg-cyan-900/50"
-                style={{ caretColor: "#22d3ee" }}
-              />
-              <div className="absolute bottom-0 left-0 right-0 h-[1px] bg-white/20" />
-            </div>
-
-            {/* Claim Button */}
-            <AnimatePresence>
-              {email.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  transition={{ duration: 0.3 }}
-                  className="flex justify-center mt-5"
-                >
-                  <button
-                    onClick={submitClaim}
-                    disabled={isLoading}
-                    className="group flex items-center gap-2 px-6 py-2 rounded-full border border-white/20 bg-white/5 text-white/80 text-xs font-mono tracking-widest uppercase hover:bg-white/10 hover:border-white/30 transition-all disabled:opacity-50 backdrop-blur-sm"
+        {/* Sub-line controls positioned cleanly below the @ line so the @ line never drifts off portal center */}
+        <div className="absolute top-full left-1/2 -translate-x-1/2 flex flex-col items-center w-[min(90vw,24rem)]">
+          {!isCompactCollapsed && (
+            <>
+              {/* ── AVAILABILITY INDICATOR ── */}
+              <AnimatePresence>
+                {handleInput.length >= 3 && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0, marginTop: 0 }}
+                    animate={{ opacity: 1, height: "auto", marginTop: 12 }}
+                    exit={{ opacity: 0, height: 0, marginTop: 0 }}
+                    transition={{ duration: 0.3 }}
                   >
-                    {isLoading ? (
-                      <>
-                        <motion.div
-                          animate={{ rotate: 360 }}
-                          transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                          className="w-3 h-3 border border-white/40 border-t-white rounded-full"
-                        />
-                        <span>claiming...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Claim</span>
-                        <span className="text-cyan-400 group-hover:text-cyan-300 transition-colors">
-                          {normalized}.itsyouonline.com
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                    <SubdomainAvailability rawInput={handleInput} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-      {/* ── CLAIM ERROR FEEDBACK ── */}
-      <AnimatePresence>
-        {claimError && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.3 }}
-            className="flex justify-center mt-4"
-            role="alert"
-          >
-            <div className="flex items-center gap-2 py-1.5 px-4 rounded-full border border-amber-500/20 bg-amber-950/10 backdrop-blur-sm">
-              <span className="text-xs font-mono text-amber-400 tracking-wide">
-                {claimError}
-              </span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      
+              {/* ── EMAIL COLLECTION (Step 1B) ── */}
+              <AnimatePresence>
+                {showEmailField && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -8, height: 0 }}
+                    animate={{ opacity: 1, y: 0, height: "auto" }}
+                    exit={{ opacity: 0, y: -8, height: 0 }}
+                    transition={{ duration: 0.4, ease: "easeOut" }}
+                    className="w-full max-w-md mt-6"
+                  >
+                    <p className="text-xs text-white/30 font-mono tracking-wide mb-2 text-center">
+                      enter your email to claim your domain
+                    </p>
+                    <div className="relative">
+                      <input
+                        ref={emailRef}
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        onKeyDown={onEmailKeyDown}
+                        disabled={isLoading}
+                        placeholder="email@address.com"
+                        autoComplete="email"
+                        className="w-full bg-transparent border-none text-white font-mono text-sm tracking-wide px-4 py-2.5 focus:outline-none placeholder:text-white/20 caret-cyan-400 text-center selection:bg-cyan-900/50"
+                        style={{ caretColor: "#22d3ee" }}
+                      />
+                      <div className="absolute bottom-0 left-0 right-0 h-[1px] bg-white/20" />
+                    </div>
+
+                    {/* Claim Button */}
+                    <AnimatePresence>
+                      {email.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.9 }}
+                          transition={{ duration: 0.3 }}
+                          className="flex justify-center mt-5"
+                        >
+                          <button
+                            onClick={submitClaim}
+                            disabled={isLoading}
+                            className="group flex items-center gap-2 px-6 py-2 rounded-full border border-white/20 bg-white/5 text-white/80 text-xs font-mono tracking-widest uppercase hover:bg-white/10 hover:border-white/30 transition-all disabled:opacity-50 backdrop-blur-sm"
+                          >
+                            {isLoading ? (
+                              <>
+                                <motion.div
+                                  animate={{ rotate: 360 }}
+                                  transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+                                  className="w-3 h-3 border border-white/40 border-t-white rounded-full"
+                                />
+                                <span>claiming...</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>Claim</span>
+                                <span className="text-cyan-400 group-hover:text-cyan-300 transition-colors">
+                                  {normalized}.itsyouonline.com
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* ── CLAIM ERROR FEEDBACK ── */}
+              <AnimatePresence>
+                {claimError && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.3 }}
+                    className="flex justify-center mt-4"
+                    role="alert"
+                  >
+                    <div className="flex items-center gap-2 py-1.5 px-4 rounded-full border border-amber-500/20 bg-amber-950/10 backdrop-blur-sm">
+                      <span className="text-xs font-mono text-amber-400 tracking-wide">
+                        {claimError}
+                      </span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </>
+          )}
+
+          {compactMobile && isMobileExpanded && onCollapseMobile && (
+            <button
+              type="button"
+              data-testid="mobile-gateway-collapse-btn"
+              data-starfield-gesture="true"
+              onClick={onCollapseMobile}
+              className="mt-4 rounded-full border border-white/15 bg-black/60 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-white/60 hover:text-white transition-colors cursor-pointer"
+            >
+              Collapse Portal
+            </button>
+          )}
+        </div>
       </motion.div>
     </div>
   );

@@ -61,9 +61,11 @@ import {
 import { showSpeechBubble } from "./components/speechBubbleUtils";
 import type {
   PublicStarDTO,
+  ConstellationCollectionRecord,
   ConstellationRecord,
   StarOverrideRecord,
 } from "./lib/starfieldConstellations";
+import { computePortalLayout, type PortalLayoutMetrics } from "./lib/portalGeometry";
 
 const ClubYouniverseApp = lazy(() => import("./apps/ClubYouniverse"));
 
@@ -126,6 +128,23 @@ const App: React.FC = () => {
   const [homeverseHandle, setHomeverseHandle] = useState<string | null>(null);
   const [userConstellations, setUserConstellations] = useState<ConstellationRecord[]>([]);
   const [userStarOverrides, setUserStarOverrides] = useState<Record<string, StarOverrideRecord>>({});
+  const [userCollections, setUserCollections] = useState<ConstellationCollectionRecord[]>([]);
+  const saveSeqRef = useRef<number>(0);
+  const latestCommittedRef = useRef<{
+    constellations: ConstellationRecord[];
+    starOverrides: Record<string, StarOverrideRecord>;
+    collections: ConstellationCollectionRecord[];
+  }>({ constellations: [], starOverrides: {}, collections: [] });
+  const [mobileGatewayExpanded, setMobileGatewayExpanded] = useState<boolean>(false);
+  const [portalLayout, setPortalLayout] = useState<PortalLayoutMetrics | null>(() =>
+    typeof window !== "undefined"
+      ? computePortalLayout({
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          expanded: false,
+        })
+      : null
+  );
 
   const fetchStarfieldStars = useCallback(async () => {
     try {
@@ -161,21 +180,31 @@ const App: React.FC = () => {
           setHomeverseHandle(
             typeof data.homeverseHandle === "string" ? data.homeverseHandle : null
           );
-          setUserConstellations(
-            Array.isArray(data.constellations) ? data.constellations : []
-          );
-          setUserStarOverrides(
+          const nextConstellations = Array.isArray(data.constellations) ? data.constellations : [];
+          const nextOverrides =
             data.starOverrides && typeof data.starOverrides === "object"
               ? data.starOverrides
-              : {}
-          );
+              : {};
+          const nextCollections = Array.isArray(data.collections) ? data.collections : [];
+          latestCommittedRef.current = {
+            constellations: nextConstellations,
+            starOverrides: nextOverrides,
+            collections: nextCollections,
+          };
+          setUserConstellations(nextConstellations);
+          setUserStarOverrides(nextOverrides);
+          setUserCollections(nextCollections);
           return;
         }
       }
       if (res.status === 401 || res.status === 403) {
+        latestCommittedRef.current = { constellations: [], starOverrides: {}, collections: [] };
         setLandingSignedIn(false);
         setOwnedHandles([]);
         setHomeverseHandle(null);
+        setUserConstellations([]);
+        setUserStarOverrides({});
+        setUserCollections([]);
       }
     } catch {
       // Non-fatal
@@ -186,9 +215,15 @@ const App: React.FC = () => {
     async (next: {
       constellations: ConstellationRecord[];
       starOverrides: Record<string, StarOverrideRecord>;
-    }) => {
+      collections?: ConstellationCollectionRecord[];
+    }): Promise<{ ok: boolean; error?: string }> => {
+      const mySeq = ++saveSeqRef.current;
+
       setUserConstellations(next.constellations);
       setUserStarOverrides(next.starOverrides);
+      if (next.collections !== undefined) {
+        setUserCollections(next.collections);
+      }
 
       try {
         const token =
@@ -207,10 +242,50 @@ const App: React.FC = () => {
           body: JSON.stringify(next),
         });
         if (res.status === 401) {
+          latestCommittedRef.current = { constellations: [], starOverrides: {}, collections: [] };
           setLandingSignedIn(false);
+          setOwnedHandles([]);
+          setHomeverseHandle(null);
+          setUserConstellations([]);
+          setUserStarOverrides({});
+          setUserCollections([]);
+          return { ok: false, error: "Session expired. Please sign in again." };
         }
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null);
+          if (mySeq === saveSeqRef.current) {
+            setUserConstellations(latestCommittedRef.current.constellations);
+            setUserStarOverrides(latestCommittedRef.current.starOverrides);
+            setUserCollections(latestCommittedRef.current.collections);
+          }
+          return {
+            ok: false,
+            error: errData?.message || errData?.error || `Save failed (${res.status}).`,
+          };
+        }
+        const savedData = await res.json().catch(() => null);
+        if (mySeq >= saveSeqRef.current) {
+          latestCommittedRef.current = {
+            constellations: Array.isArray(savedData?.constellations)
+              ? savedData.constellations
+              : next.constellations,
+            starOverrides:
+              savedData?.starOverrides && typeof savedData.starOverrides === "object"
+                ? savedData.starOverrides
+                : next.starOverrides,
+            collections: Array.isArray(savedData?.collections)
+              ? savedData.collections
+              : next.collections ?? latestCommittedRef.current.collections,
+          };
+        }
+        return { ok: true };
       } catch {
-        // Optimistic UI remains responsive; server will sync on next drag
+        if (mySeq === saveSeqRef.current) {
+          setUserConstellations(latestCommittedRef.current.constellations);
+          setUserStarOverrides(latestCommittedRef.current.starOverrides);
+          setUserCollections(latestCommittedRef.current.collections);
+        }
+        return { ok: false, error: "Network error saving constellation changes." };
       }
     },
     []
@@ -230,11 +305,13 @@ const App: React.FC = () => {
       localStorage.removeItem("youniverse_session_token");
       localStorage.removeItem("weaver_jwt");
     }
+    latestCommittedRef.current = { constellations: [], starOverrides: {}, collections: [] };
     setLandingSignedIn(false);
     setOwnedHandles([]);
     setHomeverseHandle(null);
     setUserConstellations([]);
     setUserStarOverrides({});
+    setUserCollections([]);
   }, []);
 
   const handleStarSelect = useCallback((handle: string) => {
@@ -1258,6 +1335,9 @@ const App: React.FC = () => {
           /* ── FIRST-TOUCH GATEWAY WRAPPED IN PORTAL ── */
           <PortalBackdrop
             key="onboarding-portal"
+            gatewayMode={true}
+            mobileExpanded={mobileGatewayExpanded}
+            onPortalLayoutChange={setPortalLayout}
             passthroughContentContainer={showGateway}
             overlay={
               <YouniverseStarfield
@@ -1267,39 +1347,60 @@ const App: React.FC = () => {
                 homeverseHandle={homeverseHandle}
                 constellations={userConstellations}
                 starOverrides={userStarOverrides}
+                collections={userCollections}
                 newlyClaimedHandle={newlyClaimedStarHandle}
+                portalExclusionOverride={
+                  portalLayout
+                    ? {
+                        centerX: portalLayout.portalCenterX,
+                        centerY: portalLayout.portalCenterY,
+                        portalRadius: portalLayout.portalRingRadius,
+                        exclusionRadius: portalLayout.exclusionRadius,
+                      }
+                    : null
+                }
                 onSelectStar={handleStarSelect}
+                onRequestSignIn={openGatewayOwnerSignIn}
                 onStarInsight={(star) => {
                   const portfolioCount = star.purchasedYouniverses?.length || 1;
                   showSpeechBubble(
-                    `@${star.handle} is ${star.displayName}'s Homeverse (${portfolioCount} Youniverse${portfolioCount === 1 ? "" : "s"}, ${star.publishedWidgetCount} published widget${star.publishedWidgetCount === 1 ? "" : "s"}). Double-tap to open their Younique Stat Card.`
+                    `@${star.handle} is ${star.displayName}'s Homeverse (${portfolioCount} Youniverse${portfolioCount === 1 ? "" : "s"}, ${star.publishedWidgetCount} published widget${star.publishedWidgetCount === 1 ? "" : "s"}). Hold to open their Younique Stat Card.`
                   );
                 }}
                 onConstellationsChange={handleConstellationsChange}
               />
+            }
+            portalCenterContent={
+              showGateway ? (
+                <AtLineGateway
+                  onClaim={handleGatewayClaim}
+                  onOwnerSignIn={openGatewayOwnerSignIn}
+                  isLoading={isClaimLoading}
+                  claimError={claimError}
+                  demoHandleValue={atomDemoHandle}
+                  onUserInteractionSkip={() => setAtomSkipSignal((s) => s + 1)}
+                  onSecretSignInTrigger={() => {
+                    setLoginFromSubdomain(null);
+                    setOwnerLoginInitialMode("password");
+                    setIsLoginModalOpen(true);
+                  }}
+                  compactMobile={portalLayout ? portalLayout.mode !== "desktop" : false}
+                  isMobileExpanded={mobileGatewayExpanded}
+                  atLineWidthPx={portalLayout?.atLineWidth}
+                  onExpandMobile={() => setMobileGatewayExpanded(true)}
+                  onCollapseMobile={() => setMobileGatewayExpanded(false)}
+                />
+              ) : null
             }
           >
             <AnimatePresence mode="wait">
               {showGateway && (
                 <motion.div
                   key="gateway"
-                  className="w-full flex flex-col items-center justify-center pointer-events-none"
+                  className="w-full h-full pointer-events-none"
                   exit={{ opacity: 0, scale: 1.05 }}
                   transition={{ duration: 0.8, ease: "easeInOut" }}
                 >
-                  <AtLineGateway
-                    onClaim={handleGatewayClaim}
-                    onOwnerSignIn={openGatewayOwnerSignIn}
-                    isLoading={isClaimLoading}
-                    claimError={claimError}
-                    demoHandleValue={atomDemoHandle}
-                    onUserInteractionSkip={() => setAtomSkipSignal((s) => s + 1)}
-                    onSecretSignInTrigger={() => {
-                      setLoginFromSubdomain(null);
-                      setOwnerLoginInitialMode("password");
-                      setIsLoginModalOpen(true);
-                    }}
-                  />
                   {/* Minimalist footer watermark with quiet typographic Founding Memberships & Discord entries (no pill) */}
                   <motion.div
                     initial={{ opacity: 0 }}
@@ -1394,8 +1495,10 @@ const App: React.FC = () => {
                 homeverseHandle={homeverseHandle}
                 constellations={userConstellations}
                 starOverrides={userStarOverrides}
+                collections={userCollections}
                 newlyClaimedHandle={newlyClaimedStarHandle}
                 onSelectStar={handleStarSelect}
+                onRequestSignIn={openGatewayOwnerSignIn}
                 onConstellationsChange={handleConstellationsChange}
               />
             }

@@ -1,23 +1,64 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MoreVertical, Sparkles, Telescope } from "lucide-react";
 import type {
+  ConstellationCollectionRecord,
+  ConstellationLayoutMode,
   ConstellationRecord,
   PublicStarDTO,
   StarOverrideRecord,
 } from "../../lib/starfieldConstellations";
 import {
+  applyConstellationLayout,
+  assignConstellationToCollection,
+  assignStarToConstellation,
   buildPublicYouniverseUrl,
   computePortalExclusionZone,
+  createCollection,
+  createConstellation,
+  createStarLongPressController,
+  deleteConstellation,
+  deleteEmptyCollection,
   enforcePortalExclusion,
   findConstellationForStar,
   fromNormalizedCoord,
   linkOrMergeStarsIntoConstellation,
+  releaseStarFromConstellation,
+  reorderConstellationStars,
   spawnStarOutsidePortal,
   stepDriftingStar,
   translateConstellationGroup,
+  updateCollection,
+  updateConstellationMetadata,
   updateSingleStarOverride,
+  updateStarDetailsOverride,
+  type ConstellationLayoutState,
   type PortalExclusionZone,
   type StarPhysicsBody,
 } from "../../lib/starfieldPhysics";
+import {
+  buildEmptySkyContextActions,
+  buildStarContextActions,
+  type EmptySkyActionId,
+  type StarActionId,
+} from "../../lib/starfieldActions";
+import { StarfieldContextMenu } from "./StarfieldContextMenu";
+import { MultiverseObservatoryWindow } from "./MultiverseObservatoryWindow";
+import { ConstellationManagerModal, StarDetailsModal } from "./ConstellationManagerModal";
+
+export interface PortalExclusionOverride {
+  centerX: number;
+  centerY: number;
+  portalRadius: number;
+  exclusionRadius: number;
+}
+
+export interface ConstellationChangePayload {
+  constellations: ConstellationRecord[];
+  starOverrides: Record<string, StarOverrideRecord>;
+  collections?: ConstellationCollectionRecord[];
+}
+
+export type ConstellationPersistResult = { ok: boolean; error?: string } | void;
 
 export interface YouniverseStarfieldProps {
   stars: PublicStarDTO[];
@@ -26,13 +67,24 @@ export interface YouniverseStarfieldProps {
   homeverseHandle: string | null;
   constellations: ConstellationRecord[];
   starOverrides: Record<string, StarOverrideRecord>;
+  collections?: ConstellationCollectionRecord[];
   newlyClaimedHandle?: string | null;
+  portalExclusionOverride?: PortalExclusionOverride | null;
   onSelectStar?: (handle: string) => void;
   onStarInsight?: (star: PublicStarDTO) => void;
-  onConstellationsChange?: (next: {
-    constellations: ConstellationRecord[];
-    starOverrides: Record<string, StarOverrideRecord>;
-  }) => void;
+  onRequestSignIn?: () => void;
+  onConstellationsChange?: (
+    next: ConstellationChangePayload
+  ) => Promise<ConstellationPersistResult> | ConstellationPersistResult;
+}
+
+function hexToRgba(hex: string | undefined, alpha: number, fallback: string): string {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return fallback;
+  const clean = hex.slice(1);
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 interface ActiveDragState {
@@ -101,23 +153,30 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   homeverseHandle,
   constellations,
   starOverrides,
+  collections = [],
   newlyClaimedHandle,
+  portalExclusionOverride = null,
   onSelectStar,
   onStarInsight,
+  onRequestSignIn,
   onConstellationsChange,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bodiesRef = useRef<Map<string, StarPhysicsBody>>(new Map());
   const birthTimestampsRef = useRef<Map<string, number>>(new Map());
+  const portalOverrideRef = useRef<PortalExclusionOverride | null>(portalExclusionOverride);
+  portalOverrideRef.current = portalExclusionOverride;
   const zoneRef = useRef<PortalExclusionZone>(
     computePortalExclusionZone({
       width: typeof window !== "undefined" ? window.innerWidth : 1280,
       height: typeof window !== "undefined" ? window.innerHeight : 720,
+      ...(portalExclusionOverride ?? {}),
     })
   );
   const dragRef = useRef<ActiveDragState | null>(null);
   const pendingClickRef = useRef<PendingStarClick | null>(null);
   const hoverHandleRef = useRef<string | null>(null);
+  const chordSuppressUntilRef = useRef<number>(0);
 
   const [hoveredStarInfo, setHoveredStarInfo] = useState<{
     star: PublicStarDTO;
@@ -156,47 +215,137 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   homeverseRef.current = homeverseNormalized;
 
   const constellationsRef = useRef(constellations);
-  constellationsRef.current = constellations;
   const starOverridesRef = useRef(starOverrides);
-  starOverridesRef.current = starOverrides;
+  const collectionsRef = useRef(collections);
+  const dragStartSnapshotRef = useRef<{
+    constellations: ConstellationRecord[];
+    starOverrides: Record<string, StarOverrideRecord>;
+    collections: ConstellationCollectionRecord[];
+  } | null>(null);
   const onChangeRef = useRef(onConstellationsChange);
   onChangeRef.current = onConstellationsChange;
   const onSelectStarRef = useRef(onSelectStar);
   onSelectStarRef.current = onSelectStar;
   const onStarInsightRef = useRef(onStarInsight);
   onStarInsightRef.current = onStarInsight;
-  const [statCardStar, setStatCardStar] = useState<PublicStarDTO | null>(null);
-  const lastTouchTapRef = useRef<{ handle: string; at: number } | null>(null);
+  const onRequestSignInRef = useRef(onRequestSignIn);
+  onRequestSignInRef.current = onRequestSignIn;
 
-  const activateStarSelection = (handle: string, pointerType: string) => {
-    const dto = starMapRef.current.get(handle.toLowerCase());
-    if (!dto) return;
-    if (pointerType === "touch") {
-      const now = Date.now();
-      const prev = lastTouchTapRef.current;
-      if (prev && prev.handle === dto.handle && now - prev.at <= 450) {
-        lastTouchTapRef.current = null;
-        setStatCardStar(dto);
-        return;
-      }
-      lastTouchTapRef.current = { handle: dto.handle, at: now };
-      const body = bodiesRef.current.get(dto.handle.toLowerCase());
-      if (body) {
-        setHoveredStarInfo({ star: dto, x: body.x, y: body.y });
-      }
-      onStarInsightRef.current?.(dto);
-      return;
+  const [statCardStar, setStatCardStar] = useState<PublicStarDTO | null>(null);
+  const statCardOpenedAtRef = useRef<number>(0);
+  const backdropPointerDownRef = useRef<boolean>(false);
+
+  const [contextMenu, setContextMenu] = useState<
+    | { kind: "star"; star: PublicStarDTO; x: number; y: number }
+    | { kind: "empty"; x: number; y: number }
+    | null
+  >(null);
+  const [observatoryState, setObservatoryState] = useState<{
+    open: boolean;
+    starHandle: string | null;
+  }>({ open: false, starHandle: null });
+  const [managerState, setManagerState] = useState<{
+    open: boolean;
+    tab: "constellations" | "collections";
+    constellationId: string | null;
+    starHandle: string | null;
+  }>({ open: false, tab: "constellations", constellationId: null, starHandle: null });
+  const [starDetailsTarget, setStarDetailsTarget] = useState<PublicStarDTO | null>(null);
+  const [activeCollectionFilter, setActiveCollectionFilter] = useState<string | null>(null);
+  const activeCollectionFilterRef = useRef<string | null>(null);
+  activeCollectionFilterRef.current = activeCollectionFilter;
+
+  const [shapingState, setShapingState] = useState<{
+    constellationId: string;
+    snapshot: {
+      constellations: ConstellationRecord[];
+      starOverrides: Record<string, StarOverrideRecord>;
+      collections: ConstellationCollectionRecord[];
+    };
+    draft: {
+      constellations: ConstellationRecord[];
+      starOverrides: Record<string, StarOverrideRecord>;
+    };
+    undoStack: Array<{
+      constellations: ConstellationRecord[];
+      starOverrides: Record<string, StarOverrideRecord>;
+    }>;
+  } | null>(null);
+  const shapingIdRef = useRef<string | null>(null);
+  shapingIdRef.current = shapingState?.constellationId ?? null;
+
+  // Keep refs synced with props unless actively shaping in draft mode
+  if (!shapingState) {
+    constellationsRef.current = constellations;
+    starOverridesRef.current = starOverrides;
+    collectionsRef.current = collections;
+  } else {
+    constellationsRef.current = shapingState.draft.constellations;
+    starOverridesRef.current = shapingState.draft.starOverrides;
+  }
+
+  // Close owner-only UI cleanly if session signs out / expires
+  useEffect(() => {
+    if (!isSignedIn) {
+      setManagerState({ open: false, tab: "constellations", constellationId: null, starHandle: null });
+      setStarDetailsTarget(null);
+      setShapingState(null);
+      setContextMenu(null);
+      setActiveCollectionFilter(null);
     }
+  }, [isSignedIn]);
+
+  const [persistError, setPersistError] = useState<string | null>(null);
+  const [isSavingState, setIsSavingState] = useState(false);
+
+  const openStatCardForStar = useCallback((dto: PublicStarDTO) => {
+    statCardOpenedAtRef.current = performance.now();
+    backdropPointerDownRef.current = false;
     setStatCardStar(dto);
-  };
+  }, []);
+
+  const longPressControllerRef = useRef(
+    createStarLongPressController({
+      holdMs: 500,
+      moveThresholdPx: 10,
+      onSelect: (handle) => {
+        const dto = starMapRef.current.get(handle.toLowerCase());
+        if (!dto) return;
+        const body = bodiesRef.current.get(dto.handle.toLowerCase());
+        if (body) {
+          setHoveredStarInfo({ star: dto, x: body.x, y: body.y });
+        }
+        onStarInsightRef.current?.(dto);
+      },
+      onLongPress: (handle) => {
+        const dto = starMapRef.current.get(handle.toLowerCase());
+        if (!dto) return;
+        dragRef.current = null;
+        pendingClickRef.current = null;
+        setCursorMode("default");
+        openStatCardForStar(dto);
+      },
+    })
+  );
+
+  useEffect(() => {
+    const controller = longPressControllerRef.current;
+    return () => {
+      controller.cancel();
+    };
+  }, []);
 
   // Cancel any pending star click if the user right-clicks (e.g. desktop sign-in chord)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const cancelPendingClickOnChord = (e: MouseEvent) => {
       if (e.button === 2 || (e.buttons & 2) === 2) {
+        if ((e.buttons & 1) === 1) {
+          chordSuppressUntilRef.current = Date.now() + 800;
+        }
         if (dragRef.current) dragRef.current.chordCancelled = true;
         if (pendingClickRef.current) pendingClickRef.current.cancelled = true;
+        longPressControllerRef.current.cancel();
       }
     };
     window.addEventListener("mousedown", cancelPendingClickOnChord, { capture: true });
@@ -204,6 +353,18 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       window.removeEventListener("mousedown", cancelPendingClickOnChord, { capture: true });
     };
   }, []);
+
+  // Escape closes open stat card cleanly when no child overlay is active
+  useEffect(() => {
+    if (!statCardStar || contextMenu || managerState.open || starDetailsTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setStatCardStar(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [statCardStar, contextMenu, managerState.open, starDetailsTarget]);
 
   // Record birth shimmer timestamps when a star is newly claimed or added as pending
   useEffect(() => {
@@ -255,6 +416,30 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     bodiesRef.current = nextMap;
   }, [stars, isSignedIn, starOverrides, constellations]);
 
+  // Update portal exclusion dynamically when responsive Gateway layout changes
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const nextZone = computePortalExclusionZone({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      ...(portalExclusionOverride ?? {}),
+    });
+    zoneRef.current = nextZone;
+    const signedIn = isSignedInRef.current;
+    const overrides = starOverridesRef.current;
+    bodiesRef.current.forEach((body, h) => {
+      const safe = enforcePortalExclusion(body.x, body.y, nextZone);
+      body.x = safe.x;
+      body.y = safe.y;
+      const ov = signedIn ? overrides[h] : undefined;
+      if (signedIn && ov && Number.isFinite(ov.x) && Number.isFinite(ov.y)) {
+        const mapped = fromNormalizedCoord(ov.x, ov.y, nextZone);
+        body.targetX = mapped.x;
+        body.targetY = mapped.y;
+      }
+    });
+  }, [portalExclusionOverride]);
+
   // Animation loop & canvas sizing
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -272,7 +457,11 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const nextZone = computePortalExclusionZone({ width, height });
+      const nextZone = computePortalExclusionZone({
+        width,
+        height,
+        ...(portalOverrideRef.current ?? {}),
+      });
       zoneRef.current = nextZone;
 
       // Keep all existing bodies & targets strictly outside the updated portal zone
@@ -343,9 +532,14 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       // 2. Render sky
       ctx.clearRect(0, 0, zone.width, zone.height);
 
-      // Draw constellation stardust lines (signed-in only)
+      // Draw constellation stardust lines & labels (signed-in only)
+      const colFilter = activeCollectionFilterRef.current;
       if (signedIn && constellationsRef.current.length > 0) {
         for (const group of constellationsRef.current) {
+          if (colFilter === "__unorganized__" && group.collectionId) continue;
+          if (colFilter && colFilter !== "__unorganized__" && group.collectionId !== colFilter) continue;
+
+          const isShapingTarget = shapingIdRef.current === group.id;
           for (const [rawA, rawB] of group.lines) {
             const a = bodiesRef.current.get(rawA.toLowerCase());
             const b = bodiesRef.current.get(rawB.toLowerCase());
@@ -354,7 +548,11 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
             const isGroupOwned =
               ownedSetRef.current.has(a.handle) || ownedSetRef.current.has(b.handle);
             const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-            if (isGroupOwned) {
+            if (group.color) {
+              grad.addColorStop(0, hexToRgba(group.color, 0.48, "rgba(96, 165, 250, 0.42)"));
+              grad.addColorStop(0.5, hexToRgba(group.color, 0.85, "rgba(186, 230, 253, 0.58)"));
+              grad.addColorStop(1, hexToRgba(group.color, 0.48, "rgba(96, 165, 250, 0.42)"));
+            } else if (isGroupOwned) {
               grad.addColorStop(0, "rgba(96, 165, 250, 0.42)");
               grad.addColorStop(0.5, "rgba(186, 230, 253, 0.58)");
               grad.addColorStop(1, "rgba(96, 165, 250, 0.42)");
@@ -366,12 +564,35 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
 
             ctx.save();
             ctx.strokeStyle = grad;
-            ctx.lineWidth = isGroupOwned ? 1.25 : 0.95;
+            ctx.lineWidth = isShapingTarget ? 1.8 : isGroupOwned ? 1.25 : 0.95;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(b.x, b.y);
             ctx.stroke();
             ctx.restore();
+          }
+
+          if (group.name && group.starHandles.length > 0) {
+            let sumX = 0;
+            let sumY = 0;
+            let cnt = 0;
+            for (const rawH of group.starHandles) {
+              const b = bodiesRef.current.get(rawH.toLowerCase());
+              if (b) {
+                sumX += b.x;
+                sumY += b.y;
+                cnt += 1;
+              }
+            }
+            if (cnt > 0) {
+              const label = `${group.icon ? `${group.icon} ` : ""}${group.name}`;
+              ctx.save();
+              ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+              ctx.fillStyle = hexToRgba(group.color, 0.85, "rgba(186, 230, 253, 0.72)");
+              ctx.textAlign = "center";
+              ctx.fillText(label, sumX / cnt, sumY / cnt - 14);
+              ctx.restore();
+            }
           }
         }
       }
@@ -481,6 +702,16 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           ctx.stroke();
         }
 
+        // Custom owner accent ring if personalized
+        const starOv = signedIn ? starOverridesRef.current[h] : undefined;
+        if (starOv?.accentColor) {
+          ctx.strokeStyle = hexToRgba(starOv.accentColor, 0.85, "rgba(56, 189, 248, 0.8)");
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(body.x, body.y, isHomeverse ? 9.5 : 6.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         // Subtle selection/target ring on hover or merge snap
         if (isHovered) {
           ctx.strokeStyle = isOwned
@@ -525,7 +756,10 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   };
 
   const findConstellationLineAt = (x: number, y: number): ConstellationRecord | null => {
+    const colFilter = activeCollectionFilterRef.current;
     for (const group of constellationsRef.current) {
+      if (colFilter === "__unorganized__" && group.collectionId) continue;
+      if (colFilter && colFilter !== "__unorganized__" && group.collectionId !== colFilter) continue;
       for (const [rawA, rawB] of group.lines) {
         const a = bodiesRef.current.get(rawA.toLowerCase());
         const b = bodiesRef.current.get(rawB.toLowerCase());
@@ -546,10 +780,92 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     return out;
   };
 
+  const syncBodyTargets = useCallback((overrides: Record<string, StarOverrideRecord>) => {
+    const zone = zoneRef.current;
+    bodiesRef.current.forEach((body, h) => {
+      const ov = overrides[h];
+      if (ov && Number.isFinite(ov.x) && Number.isFinite(ov.y)) {
+        const mapped = fromNormalizedCoord(ov.x, ov.y, zone);
+        body.targetX = mapped.x;
+        body.targetY = mapped.y;
+      } else {
+        body.targetX = undefined;
+        body.targetY = undefined;
+      }
+    });
+  }, []);
+
+  const commitState = useCallback(
+    async (
+      next: ConstellationChangePayload,
+      options: {
+        updateBodies?: boolean;
+        rollback?: {
+          constellations: ConstellationRecord[];
+          starOverrides: Record<string, StarOverrideRecord>;
+          collections: ConstellationCollectionRecord[];
+        };
+      } = {}
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const prevConstellations = options.rollback?.constellations ?? constellationsRef.current;
+      const prevOverrides = options.rollback?.starOverrides ?? starOverridesRef.current;
+      const prevCollections = options.rollback?.collections ?? collectionsRef.current;
+
+      constellationsRef.current = next.constellations;
+      starOverridesRef.current = next.starOverrides;
+      if (next.collections !== undefined) {
+        collectionsRef.current = next.collections;
+      }
+
+      if (options.updateBodies) {
+        syncBodyTargets(next.starOverrides);
+      }
+
+      setPersistError(null);
+      if (!onChangeRef.current) {
+        return { ok: true };
+      }
+
+      setIsSavingState(true);
+      try {
+        const res = await onChangeRef.current({
+          constellations: next.constellations,
+          starOverrides: next.starOverrides,
+          collections: next.collections ?? collectionsRef.current,
+        });
+        if (res && typeof res === "object" && res.ok === false) {
+          constellationsRef.current = prevConstellations;
+          starOverridesRef.current = prevOverrides;
+          collectionsRef.current = prevCollections;
+          syncBodyTargets(prevOverrides);
+          const msg = res.error || "Could not save constellation changes.";
+          setPersistError(msg);
+          return { ok: false, error: msg };
+        }
+        return { ok: true };
+      } catch {
+        constellationsRef.current = prevConstellations;
+        starOverridesRef.current = prevOverrides;
+        collectionsRef.current = prevCollections;
+        syncBodyTargets(prevOverrides);
+        const msg = "Could not reach Starfield persistence service.";
+        setPersistError(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setIsSavingState(false);
+      }
+    },
+    [syncBodyTargets]
+  );
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button === 2 || (e.buttons & 2) === 2) {
+      if ((e.buttons & 1) === 1) {
+        chordSuppressUntilRef.current = Date.now() + 800;
+      }
       if (dragRef.current) dragRef.current.chordCancelled = true;
       if (pendingClickRef.current) pendingClickRef.current.cancelled = true;
+      longPressControllerRef.current.cancel();
       return;
     }
 
@@ -558,6 +874,22 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     const x = e.clientX;
     const y = e.clientY;
     const hitStar = findStarAt(x, y, STAR_HIT_RADIUS_PX);
+
+    if (!hitStar) {
+      hoverHandleRef.current = null;
+      setHoveredStarInfo(null);
+    }
+
+    if (e.pointerType === "touch") {
+      longPressControllerRef.current.onPointerDown({
+        pointerId: e.pointerId,
+        x,
+        y,
+        pointerType: e.pointerType,
+        isPrimary: e.isPrimary,
+        handle: hitStar?.handle ?? null,
+      });
+    }
 
     if (!isSignedInRef.current) {
       if (hitStar) {
@@ -578,10 +910,14 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     const hitLineGroup = hitStar ? null : findConstellationLineAt(x, y);
 
     if (!hitStar && !hitLineGroup) {
-      // Leave empty-sky clicks uncaptured so the desktop secret sign-in chord
-      // and underlying canvas feel completely natural.
       return;
     }
+
+    dragStartSnapshotRef.current = {
+      constellations: structuredClone(constellationsRef.current),
+      starOverrides: structuredClone(starOverridesRef.current),
+      collections: structuredClone(collectionsRef.current),
+    };
 
     const canvas = canvasRef.current;
     if (canvas && typeof canvas.setPointerCapture === "function") {
@@ -596,9 +932,12 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       const parentGroup = !e.altKey
         ? findConstellationForStar(constellationsRef.current, hitStar.handle)
         : null;
+      const isShapingMember = Boolean(
+        parentGroup && shapingIdRef.current === parentGroup.id
+      );
       const snapshot: Record<string, { x: number; y: number }> = {};
       const collectedSet = new Set<string>([hitStar.handle.toLowerCase()]);
-      if (parentGroup) {
+      if (parentGroup && !isShapingMember) {
         for (const member of parentGroup.starHandles) {
           const m = member.toLowerCase();
           collectedSet.add(m);
@@ -608,7 +947,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       }
       dragRef.current = {
         pointerId: e.pointerId,
-        mode: parentGroup ? "constellation" : "star",
+        mode: parentGroup && !isShapingMember ? "constellation" : "star",
         handle: hitStar.handle,
         clickedStarHandle: hitStar.handle,
         constellationId: parentGroup?.id ?? null,
@@ -661,6 +1000,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const x = e.clientX;
     const y = e.clientY;
+    if (e.pointerType === "touch") {
+      longPressControllerRef.current.onPointerMove({ pointerId: e.pointerId, x, y });
+    }
     const pendingClick = pendingClickRef.current;
     if (
       pendingClick &&
@@ -676,7 +1018,8 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     if (drag && drag.pointerId === e.pointerId) {
       const dx = x - drag.startX;
       const dy = y - drag.startY;
-      if (Math.hypot(dx, dy) > CLICK_MOVE_THRESHOLD_PX) {
+      const moveThreshold = e.pointerType === "touch" ? 10 : CLICK_MOVE_THRESHOLD_PX;
+      if (Math.hypot(dx, dy) > moveThreshold) {
         drag.moved = true;
       }
       if (!drag.moved) {
@@ -787,24 +1130,44 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
 
   const finishDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const isCancel = e.type === "pointercancel";
+    const isTouch = e.pointerType === "touch";
 
     if (!isCancel && e.button !== 0) {
       if (dragRef.current) dragRef.current.chordCancelled = true;
       if (pendingClickRef.current) pendingClickRef.current.cancelled = true;
+      longPressControllerRef.current.cancel();
       return;
+    }
+
+    if (isTouch) {
+      if (isCancel) {
+        longPressControllerRef.current.onPointerCancel({ pointerId: e.pointerId });
+      }
     }
 
     const pendingClick = pendingClickRef.current;
     if (pendingClick && pendingClick.pointerId === e.pointerId) {
       pendingClickRef.current = null;
+      if (isTouch) {
+        if (!isCancel) {
+          longPressControllerRef.current.onPointerUp({ pointerId: e.pointerId });
+        }
+        return;
+      }
       if (!isCancel && !pendingClick.moved && !pendingClick.cancelled) {
-        activateStarSelection(pendingClick.handle, e.pointerType);
+        const dto = starMapRef.current.get(pendingClick.handle.toLowerCase());
+        if (dto) openStatCardForStar(dto);
       }
       return;
     }
 
     const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (!drag || drag.pointerId !== e.pointerId) {
+      if (isTouch && !isCancel) {
+        longPressControllerRef.current.onPointerUp({ pointerId: e.pointerId });
+      }
+      return;
+    }
     dragRef.current = null;
     setCursorMode("default");
 
@@ -817,25 +1180,57 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       }
     }
 
-    if (isCancel) return;
+    if (isCancel) {
+      dragStartSnapshotRef.current = null;
+      return;
+    }
 
-    if (!drag.moved) {
-      if (!drag.chordCancelled && drag.clickedStarHandle) {
-        activateStarSelection(drag.clickedStarHandle, e.pointerType);
+    if (drag.chordCancelled) {
+      const rollback = dragStartSnapshotRef.current;
+      dragStartSnapshotRef.current = null;
+      if (rollback) {
+        constellationsRef.current = rollback.constellations;
+        starOverridesRef.current = rollback.starOverrides;
+        collectionsRef.current = rollback.collections;
+        syncBodyTargets(rollback.starOverrides);
       }
       return;
     }
 
-    if (!isSignedInRef.current) return;
+    if (!drag.moved) {
+      dragStartSnapshotRef.current = null;
+      if (isTouch) {
+        longPressControllerRef.current.onPointerUp({ pointerId: e.pointerId });
+        return;
+      }
+      if (drag.clickedStarHandle) {
+        const dto = starMapRef.current.get(drag.clickedStarHandle.toLowerCase());
+        if (dto) openStatCardForStar(dto);
+      }
+      return;
+    }
+
+    if (isTouch) {
+      longPressControllerRef.current.cancel();
+    }
+
+    if (!isSignedInRef.current) {
+      dragStartSnapshotRef.current = null;
+      return;
+    }
+
+    const rollbackSnapshot = dragStartSnapshotRef.current;
+    dragStartSnapshotRef.current = null;
 
     const zone = zoneRef.current;
     const positions = snapshotPositionsPx();
-    const currentState = {
+    const currentState: ConstellationLayoutState = {
       constellations: constellationsRef.current,
       starOverrides: starOverridesRef.current,
+      collections: collectionsRef.current,
     };
 
-    let nextState = currentState;
+    let nextState: ConstellationLayoutState = currentState;
 
     if (drag.hoverTargetHandle && !drag.collectedSet.has(drag.hoverTargetHandle.toLowerCase())) {
       nextState = linkOrMergeStarsIntoConstellation(
@@ -871,7 +1266,163 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       );
     }
 
-    onChangeRef.current?.(nextState);
+    if (shapingIdRef.current) {
+      const prevDraft = {
+        constellations: structuredClone(currentState.constellations),
+        starOverrides: structuredClone(currentState.starOverrides),
+      };
+      constellationsRef.current = nextState.constellations;
+      starOverridesRef.current = nextState.starOverrides;
+      setShapingState((prev) =>
+        prev
+          ? {
+              ...prev,
+              draft: {
+                constellations: nextState.constellations,
+                starOverrides: nextState.starOverrides,
+              },
+              undoStack: [...prev.undoStack, prevDraft],
+            }
+          : null
+      );
+      return;
+    }
+
+    void commitState(nextState, { rollback: rollbackSnapshot ?? undefined });
+  };
+
+  const handleCanvasContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (Date.now() <= chordSuppressUntilRef.current || (e.buttons & 1) === 1) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const hit = findStarAt(e.clientX, e.clientY, STAR_HIT_RADIUS_PX);
+    if (hit) {
+      const dto = starMapRef.current.get(hit.handle);
+      if (dto) {
+        setContextMenu({ kind: "star", star: dto, x: e.clientX, y: e.clientY });
+        return;
+      }
+    }
+    setContextMenu({ kind: "empty", x: e.clientX, y: e.clientY });
+  };
+
+  const handleStarContextAction = async (
+    star: PublicStarDTO,
+    actionId: StarActionId,
+    targetConstellationId?: string
+  ) => {
+    setContextMenu(null);
+    const zone = zoneRef.current;
+    const positions = snapshotPositionsPx();
+    const stateNow = {
+      constellations: constellationsRef.current,
+      starOverrides: starOverridesRef.current,
+      collections: collectionsRef.current,
+    };
+
+    if (actionId === "view_info") {
+      openStatCardForStar(star);
+      return;
+    }
+    if (actionId === "open_observatory") {
+      setObservatoryState({ open: true, starHandle: star.handle });
+      return;
+    }
+    if (actionId === "sign_in") {
+      onRequestSignInRef.current?.();
+      return;
+    }
+    if (actionId === "edit_star_details") {
+      setStarDetailsTarget(star);
+      return;
+    }
+    if (actionId === "edit_constellation") {
+      const group = findConstellationForStar(stateNow.constellations, star.handle);
+      if (group) {
+        setManagerState({
+          open: true,
+          tab: "constellations",
+          constellationId: group.id,
+          starHandle: null,
+        });
+      }
+      return;
+    }
+    if (actionId === "remove_from_constellation") {
+      const next = releaseStarFromConstellation(stateNow, star.handle, positions, zone);
+      await commitState(next, { updateBodies: true });
+      return;
+    }
+    if (actionId === "add_to_constellation" || actionId === "move_to_constellation") {
+      if (targetConstellationId === "__new__") {
+        setManagerState({
+          open: true,
+          tab: "constellations",
+          constellationId: null,
+          starHandle: star.handle,
+        });
+        return;
+      }
+      if (targetConstellationId) {
+        const next = assignStarToConstellation(
+          stateNow,
+          star.handle,
+          targetConstellationId,
+          positions,
+          zone
+        );
+        await commitState(next, { updateBodies: true });
+      }
+    }
+  };
+
+  const handleEmptyContextAction = (actionId: EmptySkyActionId) => {
+    setContextMenu(null);
+    if (actionId === "open_observatory") {
+      setObservatoryState({ open: true, starHandle: null });
+      return;
+    }
+    if (actionId === "sign_in") {
+      onRequestSignInRef.current?.();
+      return;
+    }
+    if (actionId === "create_constellation") {
+      setManagerState({
+        open: true,
+        tab: "constellations",
+        constellationId: null,
+        starHandle: null,
+      });
+      return;
+    }
+    if (actionId === "manage_collections") {
+      setManagerState({
+        open: true,
+        tab: "collections",
+        constellationId: null,
+        starHandle: null,
+      });
+    }
+  };
+
+  const startShapingConstellation = (constellationId: string) => {
+    const snapConstellations = structuredClone(constellationsRef.current);
+    const snapOverrides = structuredClone(starOverridesRef.current);
+    setShapingState({
+      constellationId,
+      snapshot: {
+        constellations: snapConstellations,
+        starOverrides: snapOverrides,
+        collections: structuredClone(collectionsRef.current),
+      },
+      draft: {
+        constellations: structuredClone(snapConstellations),
+        starOverrides: structuredClone(snapOverrides),
+      },
+      undoStack: [],
+    });
   };
 
   const handlePointerLeave = () => {
@@ -902,8 +1453,31 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     return { left, top };
   }, [hoveredStarInfo]);
 
+  const activeStatCardConstellation = useMemo(
+    () =>
+      statCardStar
+        ? findConstellationForStar(constellations, statCardStar.handle)
+        : null,
+    [statCardStar, constellations]
+  );
+
+  const activeShapingConstellation = useMemo(
+    () =>
+      shapingState
+        ? shapingState.draft.constellations.find((c) => c.id === shapingState.constellationId) ?? null
+        : null,
+    [shapingState]
+  );
+
+  const hoveredStarOverride = hoveredStarInfo
+    ? starOverrides[hoveredStarInfo.star.handle.toLowerCase()]
+    : undefined;
+  const statCardOverride = statCardStar
+    ? starOverrides[statCardStar.handle.toLowerCase()]
+    : undefined;
+
   return (
-    <div className="fixed inset-0 z-[15] pointer-events-none select-none">
+    <div data-starfield-gesture="true" className="contents select-none">
       <canvas
         ref={canvasRef}
         data-starfield-canvas="true"
@@ -913,13 +1487,202 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
         onPointerLeave={handlePointerLeave}
+        onContextMenu={handleCanvasContextMenu}
         style={{ cursor: cursorMode, touchAction: isSignedIn ? "none" : "auto" }}
-        className="block w-full h-full pointer-events-auto"
+        className="fixed inset-0 z-[15] block w-full h-full pointer-events-auto"
       />
+
+      {/* Owner Starfield Toolbar */}
+      {isSignedIn && (
+        <div
+          data-testid="starfield-owner-toolbar"
+          className="fixed top-3 left-3 z-30 pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 text-[11px] font-mono text-white/85 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,0.6)]"
+        >
+          <button
+            type="button"
+            data-testid="open-constellation-manager-btn"
+            onClick={() =>
+              setManagerState({
+                open: true,
+                tab: "constellations",
+                constellationId: constellations[0]?.id ?? null,
+                starHandle: null,
+              })
+            }
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-cyan-200 hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>Constellations</span>
+          </button>
+
+          {collections.length > 0 && (
+            <select
+              aria-label="Filter constellations by collection"
+              value={activeCollectionFilter ?? ""}
+              onChange={(e) => setActiveCollectionFilter(e.target.value || null)}
+              className="rounded-full border border-white/15 bg-black/60 px-2 py-0.5 text-[10px] text-white/80 focus:outline-none"
+            >
+              <option value="">All Sky</option>
+              <option value="__unorganized__">Unorganized</option>
+              {collections.map((col) => (
+                <option key={col.id} value={col.id}>
+                  {col.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            data-testid="open-observatory-toolbar-btn"
+            onClick={() => setObservatoryState({ open: true, starHandle: null })}
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sky-200 hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <Telescope className="h-3 w-3" />
+            <span className="hidden sm:inline">Observatory</span>
+          </button>
+        </div>
+      )}
+
+      {/* Persistence Error Banner */}
+      {persistError && (
+        <div
+          role="alert"
+          data-testid="starfield-persist-error"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex items-center gap-2 rounded-full border border-rose-400/40 bg-rose-950/90 px-4 py-1.5 font-mono text-xs text-rose-100 shadow-lg"
+        >
+          <span>{persistError}</span>
+          <button
+            type="button"
+            onClick={() => setPersistError(null)}
+            className="text-rose-200/70 hover:text-white cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Live Constellation Shaping Bar */}
+      {shapingState && activeShapingConstellation && (
+        <div
+          data-testid="constellation-shaper-bar"
+          className="fixed bottom-14 sm:bottom-16 left-1/2 -translate-x-1/2 z-40 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/40 bg-[#060a15]/95 px-3 py-2 text-xs font-mono text-white shadow-[0_14px_45px_rgba(0,0,0,0.85)] backdrop-blur-xl max-w-[95vw]"
+        >
+          <span className="px-1.5 text-cyan-200 font-semibold truncate max-w-[140px]">
+            {activeShapingConstellation.name || "Constellation"}
+          </span>
+          {(["freeform", "circular", "spiral", "grid"] as ConstellationLayoutMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              data-testid={`shaper-layout-${mode}`}
+              onClick={() => {
+                const prevDraft = {
+                  constellations: structuredClone(shapingState.draft.constellations),
+                  starOverrides: structuredClone(shapingState.draft.starOverrides),
+                };
+                const next = applyConstellationLayout(
+                  {
+                    constellations: shapingState.draft.constellations,
+                    starOverrides: shapingState.draft.starOverrides,
+                    collections: collectionsRef.current,
+                  },
+                  shapingState.constellationId,
+                  mode,
+                  snapshotPositionsPx(),
+                  zoneRef.current
+                );
+                constellationsRef.current = next.constellations;
+                starOverridesRef.current = next.starOverrides;
+                syncBodyTargets(next.starOverrides);
+                setShapingState((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        draft: {
+                          constellations: next.constellations,
+                          starOverrides: next.starOverrides,
+                        },
+                        undoStack: [...prev.undoStack, prevDraft],
+                      }
+                    : null
+                );
+              }}
+              className={`rounded-lg border px-2 py-1 text-[10px] capitalize cursor-pointer ${
+                (activeShapingConstellation.layout || "freeform") === mode
+                  ? "border-cyan-400/50 bg-cyan-500/25 text-cyan-100"
+                  : "border-white/15 bg-white/5 text-white/75 hover:text-white"
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+          <button
+            type="button"
+            data-testid="shaper-undo-btn"
+            disabled={shapingState.undoStack.length === 0}
+            onClick={() => {
+              const last = shapingState.undoStack[shapingState.undoStack.length - 1];
+              if (!last) return;
+              constellationsRef.current = last.constellations;
+              starOverridesRef.current = last.starOverrides;
+              syncBodyTargets(last.starOverrides);
+              setShapingState((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      draft: last,
+                      undoStack: prev.undoStack.slice(0, -1),
+                    }
+                  : null
+              );
+            }}
+            className="rounded-lg border border-white/15 px-2 py-1 text-[10px] text-white/75 hover:text-white disabled:opacity-35 cursor-pointer"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            data-testid="shaper-cancel-btn"
+            onClick={() => {
+              constellationsRef.current = shapingState.snapshot.constellations;
+              starOverridesRef.current = shapingState.snapshot.starOverrides;
+              collectionsRef.current = shapingState.snapshot.collections;
+              syncBodyTargets(shapingState.snapshot.starOverrides);
+              setShapingState(null);
+            }}
+            className="rounded-lg border border-white/15 px-2 py-1 text-[10px] text-white/75 hover:text-white cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            data-testid="shaper-save-btn"
+            disabled={isSavingState}
+            onClick={async () => {
+              const res = await commitState(
+                {
+                  constellations: shapingState.draft.constellations,
+                  starOverrides: shapingState.draft.starOverrides,
+                  collections: collectionsRef.current,
+                },
+                { updateBodies: true, rollback: shapingState.snapshot }
+              );
+              if (res.ok) {
+                setShapingState(null);
+              }
+            }}
+            className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50 cursor-pointer"
+          >
+            {isSavingState ? "Saving..." : "Save"}
+          </button>
+        </div>
+      )}
 
       {hoveredStarInfo && hoveredCardPos && (
         <div
           role="status"
+          data-testid="star-hover-card"
           className="fixed z-30 pointer-events-none w-[224px] rounded-xl border border-white/15 bg-black/65 px-3 py-2.5 text-left backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.65)]"
           style={{ left: hoveredCardPos.left, top: hoveredCardPos.top }}
         >
@@ -950,7 +1713,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           </div>
 
           <div className="mt-0.5 truncate text-[11px] text-white/80">
-            {hoveredStarInfo.star.displayName}
+            {isSignedIn && hoveredStarOverride?.label
+              ? `${hoveredStarOverride.label} · ${hoveredStarInfo.star.displayName}`
+              : hoveredStarInfo.star.displayName}
           </div>
 
           <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-white/45">
@@ -980,7 +1745,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           )}
 
           <div className="mt-1.5 text-[9px] font-mono uppercase tracking-wider text-sky-300/75">
-            Click for Younique Stat Card
+            Hold or Click for Stat Card
           </div>
         </div>
       )}
@@ -988,8 +1753,21 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       {/* Pop-Out Younique Stat Card */}
       {statCardStar && (
         <div
+          data-testid="younique-stat-card-backdrop"
           className="fixed inset-0 z-40 pointer-events-auto flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-          onClick={() => setStatCardStar(null)}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) {
+              backdropPointerDownRef.current = true;
+            }
+          }}
+          onClick={(e) => {
+            if (e.target !== e.currentTarget) return;
+            const elapsed = performance.now() - statCardOpenedAtRef.current;
+            if (elapsed > 220 && (e.detail === 0 || backdropPointerDownRef.current)) {
+              backdropPointerDownRef.current = false;
+              setStatCardStar(null);
+            }
+          }}
         >
           <div
             role="dialog"
@@ -1008,6 +1786,12 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
                   <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-sky-200">
                     Homeverse
                   </span>
+                  {activeStatCardConstellation && (
+                    <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-mono text-cyan-200">
+                      {activeStatCardConstellation.icon ? `${activeStatCardConstellation.icon} ` : ""}
+                      {activeStatCardConstellation.name || "Constellation"}
+                    </span>
+                  )}
                   {statCardStar.foundingTier && (
                     <span className="rounded-full border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-amber-200">
                       {statCardStar.foundingTier}
@@ -1016,16 +1800,41 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
                 </div>
                 <p className="mt-0.5 text-xs text-white/75 truncate">
                   {statCardStar.displayName}
+                  {isSignedIn && statCardOverride?.label ? ` · ${statCardOverride.label}` : ""}
                 </p>
+                {isSignedIn && statCardOverride?.note && (
+                  <p className="mt-1 text-[11px] font-mono text-cyan-200/75">
+                    {statCardOverride.note}
+                  </p>
+                )}
               </div>
-              <button
-                type="button"
-                aria-label="Close Younique Stat Card"
-                onClick={() => setStatCardStar(null)}
-                className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-mono text-white/60 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="stat-card-actions-btn"
+                  aria-label="Star actions menu"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setContextMenu({
+                      kind: "star",
+                      star: statCardStar,
+                      x: rect.left,
+                      y: rect.bottom + 6,
+                    });
+                  }}
+                  className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/75 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
+                >
+                  <MoreVertical className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close Younique Stat Card"
+                  onClick={() => setStatCardStar(null)}
+                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-mono text-white/60 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
             </div>
 
             {/* Younique Stats */}
@@ -1116,6 +1925,238 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           </div>
         </div>
       )}
+
+      {/* Contextual Menu (Desktop Right-Click & Mobile Three-Dot Shared Actions) */}
+      {contextMenu && (
+        <StarfieldContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          title={
+            contextMenu.kind === "star"
+              ? `@${contextMenu.star.handle}`
+              : "Youniverse Starfield"
+          }
+          items={
+            contextMenu.kind === "star"
+              ? buildStarContextActions({
+                  star: contextMenu.star,
+                  isSignedIn,
+                  currentConstellation: findConstellationForStar(
+                    constellations,
+                    contextMenu.star.handle
+                  ),
+                  allConstellations: constellations,
+                })
+              : buildEmptySkyContextActions({
+                  isSignedIn,
+                  constellationCount: constellations.length,
+                  collectionCount: collections.length,
+                })
+          }
+          onClose={() => setContextMenu(null)}
+          onSelect={(actionId, targetId) => {
+            if (contextMenu.kind === "star") {
+              void handleStarContextAction(
+                contextMenu.star,
+                actionId as StarActionId,
+                targetId
+              );
+            } else {
+              handleEmptyContextAction(actionId as EmptySkyActionId);
+            }
+          }}
+        />
+      )}
+
+      {/* Constellations & Collections Manager */}
+      <ConstellationManagerModal
+        isOpen={managerState.open}
+        stars={stars}
+        constellations={constellations}
+        collections={collections}
+        initialTab={managerState.tab}
+        initialConstellationId={managerState.constellationId}
+        initialStarHandle={managerState.starHandle}
+        activeCollectionFilter={activeCollectionFilter}
+        onSelectCollectionFilter={setActiveCollectionFilter}
+        onClose={() =>
+          setManagerState({
+            open: false,
+            tab: "constellations",
+            constellationId: null,
+            starHandle: null,
+          })
+        }
+        onCreateConstellation={async (input) => {
+          const created = createConstellation(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            input,
+            snapshotPositionsPx(),
+            zoneRef.current
+          );
+          const res = await commitState(created.state, { updateBodies: true });
+          return { ...res, createdId: created.constellation.id };
+        }}
+        onUpdateConstellationMeta={async (constellationId, patch) => {
+          const next = updateConstellationMetadata(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            constellationId,
+            patch
+          );
+          return commitState(next);
+        }}
+        onDeleteConstellation={async (constellationId) => {
+          const next = deleteConstellation(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            constellationId,
+            snapshotPositionsPx(),
+            zoneRef.current
+          );
+          return commitState(next, { updateBodies: true });
+        }}
+        onReorderStars={async (constellationId, orderedHandles) => {
+          const next = reorderConstellationStars(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            constellationId,
+            orderedHandles
+          );
+          return commitState(next);
+        }}
+        onReleaseStar={async (handle) => {
+          const next = releaseStarFromConstellation(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            handle,
+            snapshotPositionsPx(),
+            zoneRef.current
+          );
+          return commitState(next, { updateBodies: true });
+        }}
+        onAssignStar={async (handle, constellationId) => {
+          const next = assignStarToConstellation(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            handle,
+            constellationId,
+            snapshotPositionsPx(),
+            zoneRef.current
+          );
+          return commitState(next, { updateBodies: true });
+        }}
+        onApplyLayout={async (constellationId, layout) => {
+          const next = applyConstellationLayout(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            constellationId,
+            layout,
+            snapshotPositionsPx(),
+            zoneRef.current
+          );
+          return commitState(next, { updateBodies: true });
+        }}
+        onStartShaping={(constellationId) => startShapingConstellation(constellationId)}
+        onCreateCollection={async (input) => {
+          const res = createCollection(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            input
+          );
+          if (!res.collection) return { ok: false, error: "Invalid collection name." };
+          return commitState(res.state);
+        }}
+        onUpdateCollection={async (collectionId, patch) => {
+          const next = updateCollection(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            collectionId,
+            patch
+          );
+          return commitState(next);
+        }}
+        onDeleteEmptyCollection={async (collectionId) => {
+          const res = deleteEmptyCollection(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            collectionId
+          );
+          if (!res.ok) {
+            return {
+              ok: false,
+              error: "Remove all constellations from this collection before deleting it.",
+            };
+          }
+          if (activeCollectionFilter === collectionId) {
+            setActiveCollectionFilter(null);
+          }
+          return commitState(res.state);
+        }}
+      />
+
+      {/* Star Personalization Details Modal */}
+      <StarDetailsModal
+        star={starDetailsTarget}
+        override={
+          starDetailsTarget
+            ? starOverrides[starDetailsTarget.handle.toLowerCase()]
+            : undefined
+        }
+        onClose={() => setStarDetailsTarget(null)}
+        onSave={async (handle, details) => {
+          const next = updateStarDetailsOverride(
+            {
+              constellations: constellationsRef.current,
+              starOverrides: starOverridesRef.current,
+              collections: collectionsRef.current,
+            },
+            handle,
+            details,
+            snapshotPositionsPx(),
+            zoneRef.current
+          );
+          return commitState(next);
+        }}
+      />
+
+      {/* Floating Multiverse Observatory Window (preserves Starfield state underneath) */}
+      <MultiverseObservatoryWindow
+        isOpen={observatoryState.open}
+        contextStarHandle={observatoryState.starHandle}
+        onClose={() => setObservatoryState({ open: false, starHandle: null })}
+      />
     </div>
   );
 };

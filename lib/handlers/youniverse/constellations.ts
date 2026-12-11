@@ -49,13 +49,14 @@ export default async function handler(req: any, res: any, deps: any = {}) {
 
   if (method === "PUT") {
     const hasOriginHeader = Boolean(req?.headers?.origin ?? req?.headers?.Origin);
+    const hasCookieHeader = Boolean(req?.headers?.cookie ?? req?.headers?.Cookie);
     const rawAuthHeader = req?.headers?.authorization ?? req?.headers?.Authorization;
     const hasBearerAuth =
       typeof rawAuthHeader === "string" &&
       rawAuthHeader.startsWith("Bearer ") &&
       rawAuthHeader.slice(7).trim().length > 0;
 
-    if (hasOriginHeader || !hasBearerAuth) {
+    if (hasOriginHeader || !hasBearerAuth || hasCookieHeader) {
       const normalizedHeaders =
         !req?.headers?.origin && req?.headers?.Origin
           ? { ...req.headers, origin: req.headers.Origin }
@@ -124,6 +125,7 @@ export default async function handler(req: any, res: any, deps: any = {}) {
         success: true,
         constellations: state.constellations,
         starOverrides: state.starOverrides,
+        collections: state.collections,
         ownedHandles: context.ownedHandles,
         homeverseHandle: context.homeverseHandle,
         updatedAt: state.updatedAt,
@@ -145,11 +147,20 @@ export default async function handler(req: any, res: any, deps: any = {}) {
       });
     }
 
-    const saved = await upsertUserConstellations(sql, context.ownerIdentityId, sanitized.data);
+    const payloadToSave =
+      req?.body?.collections === undefined
+        ? {
+            ...sanitized.data,
+            collections: (await getUserConstellations(sql, context.ownerIdentityId)).collections,
+          }
+        : sanitized.data;
+
+    const saved = await upsertUserConstellations(sql, context.ownerIdentityId, payloadToSave);
     return res.status(200).json({
       success: true,
       constellations: saved.constellations,
       starOverrides: saved.starOverrides,
+      collections: saved.collections,
       ownedHandles: context.ownedHandles,
       homeverseHandle: context.homeverseHandle,
       updatedAt: saved.updatedAt,
