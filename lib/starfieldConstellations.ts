@@ -27,11 +27,15 @@ const MAX_CONSTELLATIONS = 100;
 const MAX_STAR_HANDLES_PER_CONSTELLATION = 200;
 const MAX_LINES_PER_CONSTELLATION = 500;
 const MAX_STAR_OVERRIDES = 500;
+const MAX_COLLECTIONS = 50;
 const MAX_COORD_ABS = 100_000;
+const STORAGE_META_KEY = "__meta";
 
 const RESERVED_STAR_HANDLES = new Set(["www", "welcome", "claim", "api", "_starfield"]);
 const VALID_HANDLE_RE = /^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$/;
 const VALID_CONSTELLATION_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+const ALLOWED_LAYOUTS = new Set<ConstellationLayoutMode>(["freeform", "circular", "spiral", "grid"]);
 const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/g;
 const textEncoder = new TextEncoder();
 
@@ -71,9 +75,26 @@ export interface StarWidgetCounts {
   collectionPointCount: number;
 }
 
+export type ConstellationLayoutMode = "freeform" | "circular" | "spiral" | "grid";
+export type ConstellationVisibility = "private";
+
+export interface ConstellationCollectionRecord {
+  id: string;
+  name: string;
+  description?: string;
+  color?: string;
+  icon?: string;
+}
+
 export interface ConstellationRecord {
   id: string;
   name?: string;
+  description?: string;
+  color?: string;
+  icon?: string;
+  visibility?: ConstellationVisibility;
+  collectionId?: string;
+  layout?: ConstellationLayoutMode;
   starHandles: string[];
   anchorX: number;
   anchorY: number;
@@ -84,14 +105,19 @@ export interface StarOverrideRecord {
   x: number;
   y: number;
   constellationId?: string;
+  label?: string;
+  note?: string;
+  accentColor?: string;
 }
 
 export interface UserConstellationsPayload {
   constellations: ConstellationRecord[];
   starOverrides: Record<string, StarOverrideRecord>;
+  collections?: ConstellationCollectionRecord[];
 }
 
 export interface UserConstellationsState extends UserConstellationsPayload {
+  collections: ConstellationCollectionRecord[];
   updatedAt: string | null;
 }
 
@@ -378,6 +404,123 @@ export async function listPublicStars(
   };
 }
 
+function sanitizeOptionalText(
+  raw: unknown,
+  maxLen: number,
+  fieldLabel: string,
+  errorCode: string
+): { ok: true; value?: string } | { ok: false; status: 400; error: string; message: string } {
+  if (raw === undefined || raw === null) return { ok: true };
+  if (typeof raw !== "string") {
+    return { ok: false, status: 400, error: errorCode, message: `${fieldLabel} must be a string.` };
+  }
+  const trimmed = raw.replace(CONTROL_CHAR_REGEX, "").trim().slice(0, maxLen);
+  return trimmed ? { ok: true, value: trimmed } : { ok: true };
+}
+
+function sanitizeOptionalHexColor(
+  raw: unknown,
+  fieldLabel: string
+): { ok: true; value?: string } | { ok: false; status: 400; error: string; message: string } {
+  if (raw === undefined || raw === null || raw === "") return { ok: true };
+  if (typeof raw !== "string" || !HEX_COLOR_RE.test(raw.trim())) {
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_color",
+      message: `${fieldLabel} must be a 6-digit hex color (#rrggbb).`,
+    };
+  }
+  return { ok: true, value: raw.trim().toLowerCase() };
+}
+
+function sanitizeCollectionsArray(
+  rawCollections: unknown
+):
+  | { ok: true; collections: ConstellationCollectionRecord[] }
+  | { ok: false; status: 400; error: string; message: string } {
+  if (!Array.isArray(rawCollections)) {
+    return { ok: false, status: 400, error: "invalid_collections", message: "collections must be an array." };
+  }
+  if (rawCollections.length > MAX_COLLECTIONS) {
+    return {
+      ok: false,
+      status: 400,
+      error: "too_many_collections",
+      message: `At most ${MAX_COLLECTIONS} collections are permitted.`,
+    };
+  }
+
+  const out: ConstellationCollectionRecord[] = [];
+  const seenIds = new Set<string>();
+
+  for (let idx = 0; idx < rawCollections.length; idx++) {
+    const item = rawCollections[idx];
+    if (!isPlainObject(item)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "invalid_collection",
+        message: `collections[${idx}] must be an object.`,
+      };
+    }
+
+    const rawId = typeof item.id === "string" ? item.id.trim() : "";
+    if (!rawId || !VALID_CONSTELLATION_ID_RE.test(rawId)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "invalid_collection_id",
+        message: `collections[${idx}].id must be 1-80 alphanumeric, dash, or underscore characters.`,
+      };
+    }
+    if (seenIds.has(rawId)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "duplicate_collection_id",
+        message: `Duplicate collection id '${rawId}'.`,
+      };
+    }
+    seenIds.add(rawId);
+
+    const nameRes = sanitizeOptionalText(item.name, 80, `collections[${idx}].name`, "invalid_collection_name");
+    if (!nameRes.ok) return nameRes;
+    if (!nameRes.value) {
+      return {
+        ok: false,
+        status: 400,
+        error: "invalid_collection_name",
+        message: `collections[${idx}].name must be a non-empty string.`,
+      };
+    }
+
+    const descRes = sanitizeOptionalText(
+      item.description,
+      280,
+      `collections[${idx}].description`,
+      "invalid_collection_description"
+    );
+    if (!descRes.ok) return descRes;
+
+    const colorRes = sanitizeOptionalHexColor(item.color, `collections[${idx}].color`);
+    if (!colorRes.ok) return colorRes;
+
+    const iconRes = sanitizeOptionalText(item.icon, 24, `collections[${idx}].icon`, "invalid_collection_icon");
+    if (!iconRes.ok) return iconRes;
+
+    out.push({
+      id: rawId,
+      name: nameRes.value,
+      ...(descRes.value ? { description: descRes.value } : {}),
+      ...(colorRes.value ? { color: colorRes.value } : {}),
+      ...(iconRes.value ? { icon: iconRes.value } : {}),
+    });
+  }
+
+  return { ok: true, collections: out };
+}
+
 export function sanitizeConstellationsBody(body: unknown): SanitizeConstellationsResult {
   if (!isPlainObject(body)) {
     return {
@@ -409,12 +552,16 @@ export function sanitizeConstellationsBody(body: unknown): SanitizeConstellation
     };
   }
 
-  if (body.constellations === undefined && body.starOverrides === undefined) {
+  if (
+    body.constellations === undefined &&
+    body.starOverrides === undefined &&
+    body.collections === undefined
+  ) {
     return {
       ok: false,
       status: 400,
       error: "bad_request",
-      message: "Request body must include constellations or starOverrides.",
+      message: "Request body must include constellations, starOverrides, or collections.",
     };
   }
 
@@ -568,9 +715,84 @@ export function sanitizeConstellationsBody(body: unknown): SanitizeConstellation
         lines.push([a, b]);
       }
 
+      const descRes = sanitizeOptionalText(
+        item.description,
+        280,
+        `constellations[${idx}].description`,
+        "invalid_constellation_description"
+      );
+      if (!descRes.ok) return descRes;
+
+      const colorRes = sanitizeOptionalHexColor(item.color, `constellations[${idx}].color`);
+      if (!colorRes.ok) return colorRes;
+
+      const iconRes = sanitizeOptionalText(
+        item.icon,
+        24,
+        `constellations[${idx}].icon`,
+        "invalid_constellation_icon"
+      );
+      if (!iconRes.ok) return iconRes;
+
+      let visibility: ConstellationVisibility | undefined;
+      if (item.visibility !== undefined && item.visibility !== null) {
+        if (item.visibility !== "private") {
+          return {
+            ok: false,
+            status: 400,
+            error: "invalid_visibility",
+            message: `constellations[${idx}].visibility must be 'private'.`,
+          };
+        }
+        visibility = "private";
+      }
+
+      let collectionId: string | undefined;
+      if (item.collectionId !== undefined && item.collectionId !== null) {
+        if (typeof item.collectionId !== "string") {
+          return {
+            ok: false,
+            status: 400,
+            error: "invalid_collection_id",
+            message: `constellations[${idx}].collectionId must be a string.`,
+          };
+        }
+        const trimmedCollectionId = item.collectionId.trim();
+        if (trimmedCollectionId.length > 0) {
+          if (!VALID_CONSTELLATION_ID_RE.test(trimmedCollectionId)) {
+            return {
+              ok: false,
+              status: 400,
+              error: "invalid_collection_id",
+              message: `constellations[${idx}].collectionId is invalid.`,
+            };
+          }
+          collectionId = trimmedCollectionId;
+        }
+      }
+
+      let layout: ConstellationLayoutMode | undefined;
+      if (item.layout !== undefined && item.layout !== null) {
+        if (typeof item.layout !== "string" || !ALLOWED_LAYOUTS.has(item.layout as ConstellationLayoutMode)) {
+          return {
+            ok: false,
+            status: 400,
+            error: "invalid_layout",
+            message: `constellations[${idx}].layout must be freeform, circular, spiral, or grid.`,
+          };
+        }
+        layout = item.layout as ConstellationLayoutMode;
+      }
+
       const record: ConstellationRecord = {
         id: rawId,
         ...(cleanedName ? { name: cleanedName } : {}),
+        ...(descRes.value ? { description: descRes.value } : {}),
+        ...(colorRes.value ? { color: colorRes.value } : {}),
+        ...(iconRes.value ? { icon: iconRes.value } : {}),
+        ...(visibility ? { visibility } : {}),
+        ...(collectionId ? { collectionId } : {}),
+        ...(layout ? { layout } : {}),
         starHandles,
         anchorX: item.anchorX,
         anchorY: item.anchorY,
@@ -602,6 +824,14 @@ export function sanitizeConstellationsBody(body: unknown): SanitizeConstellation
     }
 
     for (const [rawKey, rawValue] of entries) {
+      if (rawKey === STORAGE_META_KEY) {
+        return {
+          ok: false,
+          status: 400,
+          error: "invalid_star_handle",
+          message: `starOverrides key '${rawKey}' is reserved.`,
+        };
+      }
       const handle = normalizeHandle(rawKey);
       if (!handle) {
         return {
@@ -652,12 +882,31 @@ export function sanitizeConstellationsBody(body: unknown): SanitizeConstellation
         }
       }
 
+      const labelRes = sanitizeOptionalText(rawValue.label, 60, `starOverrides['${handle}'].label`, "invalid_star_label");
+      if (!labelRes.ok) return labelRes;
+
+      const noteRes = sanitizeOptionalText(rawValue.note, 240, `starOverrides['${handle}'].note`, "invalid_star_note");
+      if (!noteRes.ok) return noteRes;
+
+      const accentColorRes = sanitizeOptionalHexColor(rawValue.accentColor, `starOverrides['${handle}'].accentColor`);
+      if (!accentColorRes.ok) return accentColorRes;
+
       sanitizedOverrides[handle] = {
         x: rawValue.x,
         y: rawValue.y,
         ...(constellationId ? { constellationId } : {}),
+        ...(labelRes.value ? { label: labelRes.value } : {}),
+        ...(noteRes.value ? { note: noteRes.value } : {}),
+        ...(accentColorRes.value ? { accentColor: accentColorRes.value } : {}),
       };
     }
+  }
+
+  let sanitizedCollections: ConstellationCollectionRecord[] = [];
+  if (body.collections !== undefined) {
+    const colRes = sanitizeCollectionsArray(body.collections);
+    if (!colRes.ok) return colRes;
+    sanitizedCollections = colRes.collections;
   }
 
   return {
@@ -665,6 +914,7 @@ export function sanitizeConstellationsBody(body: unknown): SanitizeConstellation
     data: {
       constellations: sanitizedConstellations,
       starOverrides: sanitizedOverrides,
+      collections: sanitizedCollections,
     },
   };
 }
@@ -800,20 +1050,37 @@ export async function getUserConstellations(
       return {
         constellations: [],
         starOverrides: {},
+        collections: [],
         updatedAt: null,
       };
     }
 
     const row = rows[0];
     const constellations = parseJsonValue<ConstellationRecord[]>(row.constellations, []);
-    const starOverrides = parseJsonValue<Record<string, StarOverrideRecord>>(
-      row.star_overrides,
-      {}
-    );
+    const rawOverrides = parseJsonValue<Record<string, any>>(row.star_overrides, {});
+
+    let collections: ConstellationCollectionRecord[] = [];
+    const starOverrides: Record<string, StarOverrideRecord> = {};
+    if (isPlainObject(rawOverrides)) {
+      const meta = rawOverrides[STORAGE_META_KEY];
+      if (isPlainObject(meta) && Array.isArray(meta.collections)) {
+        const colRes = sanitizeCollectionsArray(meta.collections);
+        if (colRes.ok) {
+          collections = colRes.collections;
+        }
+      }
+      for (const [k, v] of Object.entries(rawOverrides)) {
+        if (k === STORAGE_META_KEY) continue;
+        if (isPlainObject(v)) {
+          starOverrides[k] = v as unknown as StarOverrideRecord;
+        }
+      }
+    }
 
     return {
       constellations: Array.isArray(constellations) ? constellations : [],
-      starOverrides: isPlainObject(starOverrides) ? starOverrides : {},
+      starOverrides,
+      collections,
       updatedAt: toIsoStringOrNull(row.updated_at),
     };
   } catch (err: any) {
@@ -821,6 +1088,7 @@ export async function getUserConstellations(
       return {
         constellations: [],
         starOverrides: {},
+        collections: [],
         updatedAt: null,
       };
     }
@@ -833,8 +1101,13 @@ export async function upsertUserConstellations(
   ownerIdentityId: string,
   data: UserConstellationsPayload
 ): Promise<UserConstellationsState> {
+  const collections = Array.isArray(data.collections) ? data.collections : [];
+  const storedOverrides: Record<string, unknown> = {
+    ...data.starOverrides,
+    ...(collections.length > 0 ? { [STORAGE_META_KEY]: { collections } } : {}),
+  };
   const constellationsJson = JSON.stringify(data.constellations);
-  const starOverridesJson = JSON.stringify(data.starOverrides);
+  const starOverridesJson = JSON.stringify(storedOverrides);
 
   const rows = await sql`
     INSERT INTO public.user_constellations (
@@ -866,6 +1139,7 @@ export async function upsertUserConstellations(
   return {
     constellations: data.constellations,
     starOverrides: data.starOverrides,
+    collections,
     updatedAt,
   };
 }

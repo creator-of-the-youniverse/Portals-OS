@@ -10,7 +10,10 @@
  */
 
 import type {
+  ConstellationCollectionRecord,
+  ConstellationLayoutMode,
   ConstellationRecord,
+  ConstellationVisibility,
   StarOverrideRecord,
 } from "./starfieldConstellations.ts";
 
@@ -20,6 +23,10 @@ export interface ViewportBounds {
   portalRadiusRatio?: number;
   portalPadding?: number;
   margin?: number;
+  centerX?: number;
+  centerY?: number;
+  portalRadius?: number;
+  exclusionRadius?: number;
 }
 
 export interface PortalExclusionZone {
@@ -49,6 +56,7 @@ export interface StarPhysicsBody {
 export interface ConstellationLayoutState {
   constellations: ConstellationRecord[];
   starOverrides: Record<string, StarOverrideRecord>;
+  collections?: ConstellationCollectionRecord[];
 }
 
 export interface AtomSpeechStep {
@@ -112,16 +120,30 @@ export function computePortalExclusionZone(bounds: ViewportBounds): PortalExclus
   const height = Math.max(160, Number.isFinite(bounds.height) ? bounds.height : 720);
   const minDim = Math.min(width, height);
   const margin = Math.max(8, bounds.margin ?? 20);
-  const portalRadius = minDim * (bounds.portalRadiusRatio ?? 0.3);
+  const portalRadius =
+    typeof bounds.portalRadius === "number" && Number.isFinite(bounds.portalRadius)
+      ? bounds.portalRadius
+      : minDim * (bounds.portalRadiusRatio ?? 0.3);
   const padding = bounds.portalPadding ?? Math.max(28, minDim * 0.045);
   const maxAllowedRadius = Math.max(40, minDim / 2 - margin - 12);
-  const exclusionRadius = Math.min(portalRadius + padding, maxAllowedRadius);
+  const exclusionRadius =
+    typeof bounds.exclusionRadius === "number" && Number.isFinite(bounds.exclusionRadius)
+      ? Math.min(bounds.exclusionRadius, maxAllowedRadius)
+      : Math.min(portalRadius + padding, maxAllowedRadius);
+  const centerX =
+    typeof bounds.centerX === "number" && Number.isFinite(bounds.centerX)
+      ? bounds.centerX
+      : width / 2;
+  const centerY =
+    typeof bounds.centerY === "number" && Number.isFinite(bounds.centerY)
+      ? bounds.centerY
+      : height / 2;
 
   return {
     width,
     height,
-    centerX: width / 2,
-    centerY: height / 2,
+    centerX,
+    centerY,
     portalRadius,
     exclusionRadius,
     minX: margin,
@@ -432,6 +454,15 @@ function computeConstellationAnchor(
   };
 }
 
+function preserveOverrideMeta(prev?: StarOverrideRecord): Partial<StarOverrideRecord> {
+  if (!prev) return {};
+  return {
+    ...(prev.label ? { label: prev.label } : {}),
+    ...(prev.note ? { note: prev.note } : {}),
+    ...(prev.accentColor ? { accentColor: prev.accentColor } : {}),
+  };
+}
+
 function ensureMemberOverride(
   nextOverrides: Record<string, StarOverrideRecord>,
   handle: string,
@@ -440,9 +471,11 @@ function ensureMemberOverride(
   zone: PortalExclusionZone
 ) {
   const pos = positionsPx[handle];
+  const meta = preserveOverrideMeta(nextOverrides[handle]);
   if (pos) {
     const norm = toNormalizedCoord(pos.x, pos.y, zone);
     nextOverrides[handle] = {
+      ...meta,
       x: norm.x,
       y: norm.y,
       constellationId,
@@ -456,6 +489,7 @@ function ensureMemberOverride(
     const fallback = spawnStarOutsidePortal(handle, zone);
     const norm = toNormalizedCoord(fallback.x, fallback.y, zone);
     nextOverrides[handle] = {
+      ...meta,
       x: norm.x,
       y: norm.y,
       constellationId,
@@ -575,6 +609,7 @@ export function linkOrMergeStarsIntoConstellation(
   return {
     constellations: nextConstellations,
     starOverrides: nextOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
   };
 }
 
@@ -602,6 +637,7 @@ export function translateConstellationGroup(
     updatedPositions[h] = { x: safe.x, y: safe.y };
     const norm = toNormalizedCoord(safe.x, safe.y, zone);
     nextOverrides[h] = {
+      ...preserveOverrideMeta(nextOverrides[h]),
       x: norm.x,
       y: norm.y,
       constellationId,
@@ -621,6 +657,7 @@ export function translateConstellationGroup(
   return {
     constellations: nextConstellations,
     starOverrides: nextOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
   };
 }
 
@@ -639,6 +676,7 @@ export function updateSingleStarOverride(
   const nextOverrides: Record<string, StarOverrideRecord> = {
     ...state.starOverrides,
     [handle]: {
+      ...preserveOverrideMeta(state.starOverrides[handle]),
       x: norm.x,
       y: norm.y,
       ...(parent ? { constellationId: parent.id } : {}),
@@ -660,6 +698,661 @@ export function updateSingleStarOverride(
   return {
     constellations: nextConstellations,
     starOverrides: nextOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
+  };
+}
+
+function resolveStarPositionPx(
+  handle: string,
+  starOverrides: Record<string, StarOverrideRecord>,
+  positionsPx: Record<string, { x: number; y: number }>,
+  zone: PortalExclusionZone
+): { x: number; y: number } {
+  const live = positionsPx[handle];
+  if (live && Number.isFinite(live.x) && Number.isFinite(live.y)) {
+    return enforcePortalExclusion(live.x, live.y, zone);
+  }
+  const ov = starOverrides[handle];
+  if (ov && Number.isFinite(ov.x) && Number.isFinite(ov.y)) {
+    return fromNormalizedCoord(ov.x, ov.y, zone);
+  }
+  const spawned = spawnStarOutsidePortal(handle, zone);
+  return { x: spawned.x, y: spawned.y };
+}
+
+function buildSequentialChain(handles: readonly string[]): [string, string][] {
+  const lines: [string, string][] = [];
+  for (let i = 0; i < handles.length - 1; i++) {
+    lines.push([handles[i], handles[i + 1]]);
+  }
+  return dedupeUndirectedLines(lines);
+}
+
+export function releaseStarFromConstellation(
+  state: ConstellationLayoutState,
+  rawHandle: string,
+  positionsPx: Record<string, { x: number; y: number }>,
+  zone: PortalExclusionZone
+): ConstellationLayoutState {
+  const handle = normalizeHandle(rawHandle);
+  if (!handle) return state;
+
+  const currentPos = resolveStarPositionPx(handle, state.starOverrides, positionsPx, zone);
+  const norm = toNormalizedCoord(currentPos.x, currentPos.y, zone);
+  const nextOverrides: Record<string, StarOverrideRecord> = {
+    ...state.starOverrides,
+    [handle]: {
+      ...preserveOverrideMeta(state.starOverrides[handle]),
+      x: norm.x,
+      y: norm.y,
+    },
+  };
+
+  const nextConstellations: ConstellationRecord[] = [];
+  for (const c of state.constellations) {
+    const hasMember = c.starHandles.some((h) => normalizeHandle(h) === handle);
+    if (!hasMember) {
+      nextConstellations.push(c);
+      continue;
+    }
+    const remainingHandles = c.starHandles.filter((h) => normalizeHandle(h) !== handle);
+    const remainingLines = c.lines.filter(
+      ([a, b]) => normalizeHandle(a) !== handle && normalizeHandle(b) !== handle
+    );
+    if (remainingHandles.length === 0 && !c.name?.trim()) {
+      continue;
+    }
+    const anchor =
+      remainingHandles.length > 0
+        ? computeConstellationAnchor(remainingHandles, nextOverrides, positionsPx, zone)
+        : { anchorX: c.anchorX, anchorY: c.anchorY };
+    nextConstellations.push({
+      ...c,
+      starHandles: remainingHandles,
+      lines: remainingLines,
+      anchorX: anchor.anchorX,
+      anchorY: anchor.anchorY,
+    });
+  }
+
+  return {
+    constellations: nextConstellations,
+    starOverrides: nextOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
+  };
+}
+
+export function assignStarToConstellation(
+  state: ConstellationLayoutState,
+  rawHandle: string,
+  targetConstellationId: string,
+  positionsPx: Record<string, { x: number; y: number }>,
+  zone: PortalExclusionZone
+): ConstellationLayoutState {
+  const handle = normalizeHandle(rawHandle);
+  if (!handle) return state;
+  const targetExists = state.constellations.some((c) => c.id === targetConstellationId);
+  if (!targetExists) return state;
+
+  const released = releaseStarFromConstellation(state, handle, positionsPx, zone);
+  const nextOverrides: Record<string, StarOverrideRecord> = { ...released.starOverrides };
+  ensureMemberOverride(nextOverrides, handle, targetConstellationId, positionsPx, zone);
+
+  const nextConstellations = released.constellations.map((c) => {
+    if (c.id !== targetConstellationId) return c;
+    const prevLast = c.starHandles[c.starHandles.length - 1];
+    const nextHandles = c.starHandles.includes(handle) ? [...c.starHandles] : [...c.starHandles, handle];
+    const nextLines =
+      prevLast && prevLast !== handle
+        ? dedupeUndirectedLines([...c.lines, [prevLast, handle]])
+        : [...c.lines];
+    const anchor = computeConstellationAnchor(nextHandles, nextOverrides, positionsPx, zone);
+    return {
+      ...c,
+      starHandles: nextHandles,
+      lines: nextLines,
+      anchorX: anchor.anchorX,
+      anchorY: anchor.anchorY,
+    };
+  });
+
+  return {
+    constellations: nextConstellations,
+    starOverrides: nextOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
+  };
+}
+
+export function createConstellation(
+  state: ConstellationLayoutState,
+  input: {
+    name?: string;
+    description?: string;
+    color?: string;
+    icon?: string;
+    collectionId?: string;
+    starHandles?: string[];
+    anchorPx?: { x: number; y: number };
+  },
+  positionsPx: Record<string, { x: number; y: number }>,
+  zone: PortalExclusionZone,
+  createId: () => string = () => `const-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+): { state: ConstellationLayoutState; constellation: ConstellationRecord } {
+  const id = createId();
+  let working: ConstellationLayoutState = {
+    constellations: state.constellations.map((c) => ({ ...c, starHandles: [...c.starHandles], lines: [...c.lines] })),
+    starOverrides: { ...state.starOverrides },
+    ...(state.collections ? { collections: [...state.collections] } : {}),
+  };
+
+  const validHandles: string[] = [];
+  for (const raw of input.starHandles ?? []) {
+    const h = normalizeHandle(raw);
+    if (h && !validHandles.includes(h)) {
+      working = releaseStarFromConstellation(working, h, positionsPx, zone);
+      validHandles.push(h);
+    }
+  }
+
+  for (const h of validHandles) {
+    ensureMemberOverride(working.starOverrides, h, id, positionsPx, zone);
+  }
+
+  const anchor =
+    validHandles.length > 0
+      ? computeConstellationAnchor(validHandles, working.starOverrides, positionsPx, zone)
+      : input.anchorPx
+        ? (() => {
+            const norm = toNormalizedCoord(input.anchorPx.x, input.anchorPx.y, zone);
+            return { anchorX: norm.x, anchorY: norm.y };
+          })()
+        : { anchorX: 0, anchorY: 0 };
+
+  const constellation: ConstellationRecord = {
+    id,
+    ...(input.name?.trim() ? { name: input.name.trim().slice(0, 80) } : {}),
+    ...(input.description?.trim() ? { description: input.description.trim().slice(0, 280) } : {}),
+    ...(input.color?.trim() ? { color: input.color.trim().toLowerCase() } : {}),
+    ...(input.icon?.trim() ? { icon: input.icon.trim().slice(0, 24) } : {}),
+    visibility: "private" as ConstellationVisibility,
+    ...(input.collectionId?.trim() ? { collectionId: input.collectionId.trim() } : {}),
+    layout: "freeform",
+    starHandles: validHandles,
+    anchorX: anchor.anchorX,
+    anchorY: anchor.anchorY,
+    lines: buildSequentialChain(validHandles),
+  };
+
+  working.constellations.push(constellation);
+  return { state: working, constellation };
+}
+
+export function updateConstellationMetadata(
+  state: ConstellationLayoutState,
+  constellationId: string,
+  patch: {
+    name?: string | null;
+    description?: string | null;
+    color?: string | null;
+    icon?: string | null;
+    visibility?: ConstellationVisibility;
+    collectionId?: string | null;
+  }
+): ConstellationLayoutState {
+  const nextConstellations = state.constellations.map((c) => {
+    if (c.id !== constellationId) return c;
+    const next: ConstellationRecord = { ...c };
+    if (patch.name !== undefined) {
+      const clean = patch.name?.trim().slice(0, 80);
+      if (clean) next.name = clean;
+      else delete next.name;
+    }
+    if (patch.description !== undefined) {
+      const clean = patch.description?.trim().slice(0, 280);
+      if (clean) next.description = clean;
+      else delete next.description;
+    }
+    if (patch.color !== undefined) {
+      const clean = patch.color?.trim().toLowerCase();
+      if (clean && /^#[0-9a-f]{6}$/i.test(clean)) next.color = clean;
+      else delete next.color;
+    }
+    if (patch.icon !== undefined) {
+      const clean = patch.icon?.trim().slice(0, 24);
+      if (clean) next.icon = clean;
+      else delete next.icon;
+    }
+    if (patch.visibility === "private") {
+      next.visibility = "private";
+    }
+    if (patch.collectionId !== undefined) {
+      const clean = patch.collectionId?.trim();
+      if (clean) next.collectionId = clean;
+      else delete next.collectionId;
+    }
+    return next;
+  });
+
+  return {
+    constellations: nextConstellations,
+    starOverrides: state.starOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
+  };
+}
+
+export function deleteConstellation(
+  state: ConstellationLayoutState,
+  constellationId: string,
+  positionsPx: Record<string, { x: number; y: number }>,
+  zone: PortalExclusionZone
+): ConstellationLayoutState {
+  const target = state.constellations.find((c) => c.id === constellationId);
+  if (!target) return state;
+
+  const nextOverrides: Record<string, StarOverrideRecord> = { ...state.starOverrides };
+  for (const rawH of target.starHandles) {
+    const h = normalizeHandle(rawH);
+    if (!h) continue;
+    const pos = resolveStarPositionPx(h, nextOverrides, positionsPx, zone);
+    const norm = toNormalizedCoord(pos.x, pos.y, zone);
+    nextOverrides[h] = {
+      ...preserveOverrideMeta(nextOverrides[h]),
+      x: norm.x,
+      y: norm.y,
+    };
+  }
+
+  return {
+    constellations: state.constellations.filter((c) => c.id !== constellationId),
+    starOverrides: nextOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
+  };
+}
+
+export function reorderConstellationStars(
+  state: ConstellationLayoutState,
+  constellationId: string,
+  orderedHandles: readonly string[]
+): ConstellationLayoutState {
+  const target = state.constellations.find((c) => c.id === constellationId);
+  if (!target) return state;
+
+  const existingSet = new Set(target.starHandles.map((h) => normalizeHandle(h)).filter(Boolean));
+  const cleanedOrder: string[] = [];
+  for (const raw of orderedHandles) {
+    const h = normalizeHandle(raw);
+    if (h && existingSet.has(h) && !cleanedOrder.includes(h)) {
+      cleanedOrder.push(h);
+    }
+  }
+  if (cleanedOrder.length !== existingSet.size) {
+    return state;
+  }
+
+  const nextLines = buildSequentialChain(cleanedOrder);
+  return {
+    constellations: state.constellations.map((c) =>
+      c.id === constellationId
+        ? { ...c, starHandles: cleanedOrder, lines: nextLines }
+        : c
+    ),
+    starOverrides: state.starOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
+  };
+}
+
+export function applyConstellationLayout(
+  state: ConstellationLayoutState,
+  constellationId: string,
+  layout: ConstellationLayoutMode,
+  positionsPx: Record<string, { x: number; y: number }>,
+  zone: PortalExclusionZone
+): ConstellationLayoutState {
+  const target = state.constellations.find((c) => c.id === constellationId);
+  if (!target) return state;
+
+  if (layout === "freeform" || target.starHandles.length === 0) {
+    return {
+      constellations: state.constellations.map((c) =>
+        c.id === constellationId ? { ...c, layout } : c
+      ),
+      starOverrides: state.starOverrides,
+      ...(state.collections ? { collections: state.collections } : {}),
+    };
+  }
+
+  const members = target.starHandles.map((h) => normalizeHandle(h)).filter((h): h is string => Boolean(h));
+  const n = members.length;
+  const resolved = members.map((h) => resolveStarPositionPx(h, state.starOverrides, positionsPx, zone));
+  let cx = resolved.reduce((acc, p) => acc + p.x, 0) / n;
+  let cy = resolved.reduce((acc, p) => acc + p.y, 0) / n;
+
+  const safeCentroid = enforcePortalExclusion(cx, cy, zone);
+  cx = safeCentroid.x;
+  cy = safeCentroid.y;
+
+  const nextOverrides: Record<string, StarOverrideRecord> = { ...state.starOverrides };
+  const nextPositions: Record<string, { x: number; y: number }> = { ...positionsPx };
+
+  if (layout === "circular") {
+    const radius = Math.max(46, Math.min(115, 28 + n * 10));
+    for (let i = 0; i < n; i++) {
+      const angle = (i / n) * Math.PI * 2 - Math.PI / 2;
+      const safe = enforcePortalExclusion(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius, zone);
+      nextPositions[members[i]] = safe;
+      const norm = toNormalizedCoord(safe.x, safe.y, zone);
+      nextOverrides[members[i]] = {
+        ...preserveOverrideMeta(nextOverrides[members[i]]),
+        x: norm.x,
+        y: norm.y,
+        constellationId,
+      };
+    }
+  } else if (layout === "spiral") {
+    for (let i = 0; i < n; i++) {
+      const r = 24 + i * 20;
+      const angle = i * 1.15 - Math.PI / 2;
+      const safe = enforcePortalExclusion(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r, zone);
+      nextPositions[members[i]] = safe;
+      const norm = toNormalizedCoord(safe.x, safe.y, zone);
+      nextOverrides[members[i]] = {
+        ...preserveOverrideMeta(nextOverrides[members[i]]),
+        x: norm.x,
+        y: norm.y,
+        constellationId,
+      };
+    }
+  } else if (layout === "grid") {
+    const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+    const pitch = 58;
+    const rows = Math.ceil(n / cols);
+    const originX = cx - ((cols - 1) * pitch) / 2;
+    const originY = cy - ((rows - 1) * pitch) / 2;
+    for (let i = 0; i < n; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const safe = enforcePortalExclusion(originX + col * pitch, originY + row * pitch, zone);
+      nextPositions[members[i]] = safe;
+      const norm = toNormalizedCoord(safe.x, safe.y, zone);
+      nextOverrides[members[i]] = {
+        ...preserveOverrideMeta(nextOverrides[members[i]]),
+        x: norm.x,
+        y: norm.y,
+        constellationId,
+      };
+    }
+  }
+
+  let nextLines = buildSequentialChain(members);
+  if (layout === "circular" && n >= 3) {
+    nextLines = dedupeUndirectedLines([...nextLines, [members[n - 1], members[0]]]);
+  }
+  const anchor = computeConstellationAnchor(members, nextOverrides, nextPositions, zone);
+
+  return {
+    constellations: state.constellations.map((c) =>
+      c.id === constellationId
+        ? {
+            ...c,
+            layout,
+            lines: nextLines,
+            anchorX: anchor.anchorX,
+            anchorY: anchor.anchorY,
+          }
+        : c
+    ),
+    starOverrides: nextOverrides,
+    ...(state.collections ? { collections: state.collections } : {}),
+  };
+}
+
+export function updateStarDetailsOverride(
+  state: ConstellationLayoutState,
+  rawHandle: string,
+  details: { label?: string | null; note?: string | null; accentColor?: string | null },
+  positionsPx: Record<string, { x: number; y: number }>,
+  zone: PortalExclusionZone
+): ConstellationLayoutState {
+  const handle = normalizeHandle(rawHandle);
+  if (!handle) return state;
+
+  const existing = state.starOverrides[handle];
+  const parent = findConstellationForStar(state.constellations, handle);
+  const pos = resolveStarPositionPx(handle, state.starOverrides, positionsPx, zone);
+  const norm = toNormalizedCoord(pos.x, pos.y, zone);
+
+  const nextEntry: StarOverrideRecord = {
+    x: existing?.x ?? norm.x,
+    y: existing?.y ?? norm.y,
+    ...(parent ? { constellationId: parent.id } : existing?.constellationId ? { constellationId: existing.constellationId } : {}),
+    ...preserveOverrideMeta(existing),
+  };
+
+  if (details.label !== undefined) {
+    const clean = details.label?.trim().slice(0, 60);
+    if (clean) nextEntry.label = clean;
+    else delete nextEntry.label;
+  }
+  if (details.note !== undefined) {
+    const clean = details.note?.trim().slice(0, 240);
+    if (clean) nextEntry.note = clean;
+    else delete nextEntry.note;
+  }
+  if (details.accentColor !== undefined) {
+    const clean = details.accentColor?.trim().toLowerCase();
+    if (clean && /^#[0-9a-f]{6}$/i.test(clean)) nextEntry.accentColor = clean;
+    else delete nextEntry.accentColor;
+  }
+
+  return {
+    constellations: state.constellations,
+    starOverrides: {
+      ...state.starOverrides,
+      [handle]: nextEntry,
+    },
+    ...(state.collections ? { collections: state.collections } : {}),
+  };
+}
+
+export function createCollection(
+  state: ConstellationLayoutState,
+  input: { name: string; description?: string; color?: string; icon?: string },
+  createId: () => string = () => `col-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+): { state: ConstellationLayoutState; collection: ConstellationCollectionRecord | null } {
+  const cleanName = input.name.trim().slice(0, 80);
+  if (!cleanName) return { state, collection: null };
+
+  const collection: ConstellationCollectionRecord = {
+    id: createId(),
+    name: cleanName,
+    ...(input.description?.trim() ? { description: input.description.trim().slice(0, 280) } : {}),
+    ...(input.color?.trim() && /^#[0-9a-f]{6}$/i.test(input.color.trim())
+      ? { color: input.color.trim().toLowerCase() }
+      : {}),
+    ...(input.icon?.trim() ? { icon: input.icon.trim().slice(0, 24) } : {}),
+  };
+
+  const nextCollections = [...(state.collections ?? []), collection];
+  return {
+    state: {
+      constellations: state.constellations,
+      starOverrides: state.starOverrides,
+      collections: nextCollections,
+    },
+    collection,
+  };
+}
+
+export function updateCollection(
+  state: ConstellationLayoutState,
+  collectionId: string,
+  patch: { name?: string; description?: string | null; color?: string | null; icon?: string | null }
+): ConstellationLayoutState {
+  const nextCollections = (state.collections ?? []).map((col) => {
+    if (col.id !== collectionId) return col;
+    const next: ConstellationCollectionRecord = { ...col };
+    if (patch.name !== undefined) {
+      const clean = patch.name.trim().slice(0, 80);
+      if (clean) next.name = clean;
+    }
+    if (patch.description !== undefined) {
+      const clean = patch.description?.trim().slice(0, 280);
+      if (clean) next.description = clean;
+      else delete next.description;
+    }
+    if (patch.color !== undefined) {
+      const clean = patch.color?.trim().toLowerCase();
+      if (clean && /^#[0-9a-f]{6}$/i.test(clean)) next.color = clean;
+      else delete next.color;
+    }
+    if (patch.icon !== undefined) {
+      const clean = patch.icon?.trim().slice(0, 24);
+      if (clean) next.icon = clean;
+      else delete next.icon;
+    }
+    return next;
+  });
+
+  return {
+    constellations: state.constellations,
+    starOverrides: state.starOverrides,
+    collections: nextCollections,
+  };
+}
+
+export function deleteEmptyCollection(
+  state: ConstellationLayoutState,
+  collectionId: string
+): { ok: true; state: ConstellationLayoutState } | { ok: false; error: "collection_not_empty"; state: ConstellationLayoutState } {
+  const inUse = state.constellations.some((c) => c.collectionId === collectionId);
+  if (inUse) {
+    return { ok: false, error: "collection_not_empty", state };
+  }
+  return {
+    ok: true,
+    state: {
+      constellations: state.constellations,
+      starOverrides: state.starOverrides,
+      collections: (state.collections ?? []).filter((col) => col.id !== collectionId),
+    },
+  };
+}
+
+export function assignConstellationToCollection(
+  state: ConstellationLayoutState,
+  constellationId: string,
+  collectionId: string | null
+): ConstellationLayoutState {
+  const targetCollectionId = collectionId?.trim() || null;
+  if (targetCollectionId && !(state.collections ?? []).some((col) => col.id === targetCollectionId)) {
+    return state;
+  }
+  return updateConstellationMetadata(state, constellationId, { collectionId: targetCollectionId });
+}
+
+export interface StarLongPressController {
+  onPointerDown(input: {
+    pointerId: number;
+    x: number;
+    y: number;
+    pointerType: string;
+    isPrimary?: boolean;
+    handle: string | null;
+  }): void;
+  onPointerMove(input: { pointerId: number; x: number; y: number }): void;
+  onPointerUp(input: { pointerId: number }): { action: "select" | "none"; handle: string | null };
+  onPointerCancel(input: { pointerId: number }): void;
+  cancel(): void;
+  isLongPressActive(): boolean;
+}
+
+export function createStarLongPressController(options: {
+  holdMs?: number;
+  moveThresholdPx?: number;
+  onSelect?: (handle: string) => void;
+  onLongPress?: (handle: string) => void;
+}): StarLongPressController {
+  const holdMs = options.holdMs ?? 500;
+  const moveThresholdPx = options.moveThresholdPx ?? 10;
+
+  let activePointerId: number | null = null;
+  let activeHandle: string | null = null;
+  let startX = 0;
+  let startY = 0;
+  let moved = false;
+  let longPressTriggered = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const reset = () => {
+    clearTimer();
+    activePointerId = null;
+    activeHandle = null;
+    moved = false;
+    longPressTriggered = false;
+  };
+
+  return {
+    onPointerDown({ pointerId, x, y, pointerType, isPrimary = true, handle }) {
+      if (!isPrimary || !handle || pointerType !== "touch") {
+        reset();
+        return;
+      }
+      reset();
+      activePointerId = pointerId;
+      activeHandle = handle;
+      startX = x;
+      startY = y;
+      const capturedPointerId = pointerId;
+      const capturedHandle = handle;
+
+      timer = setTimeout(() => {
+        timer = null;
+        if (activePointerId !== capturedPointerId || moved || !activeHandle) {
+          return;
+        }
+        longPressTriggered = true;
+        options.onLongPress?.(capturedHandle);
+      }, holdMs);
+    },
+    onPointerMove({ pointerId, x, y }) {
+      if (activePointerId !== pointerId || moved) return;
+      if (Math.hypot(x - startX, y - startY) > moveThresholdPx) {
+        moved = true;
+        clearTimer();
+      }
+    },
+    onPointerUp({ pointerId }) {
+      if (activePointerId !== pointerId) {
+        return { action: "none", handle: null };
+      }
+      clearTimer();
+      const handle = activeHandle;
+      const shouldSelect = !moved && !longPressTriggered && Boolean(handle);
+      reset();
+      if (shouldSelect && handle) {
+        options.onSelect?.(handle);
+        return { action: "select", handle };
+      }
+      return { action: "none", handle: null };
+    },
+    onPointerCancel({ pointerId }) {
+      if (activePointerId === pointerId) {
+        reset();
+      }
+    },
+    cancel() {
+      reset();
+    },
+    isLongPressActive() {
+      return longPressTriggered;
+    },
   };
 }
 
