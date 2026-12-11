@@ -30,7 +30,7 @@ const MAX_STAR_OVERRIDES = 500;
 const MAX_COORD_ABS = 100_000;
 
 const RESERVED_STAR_HANDLES = new Set(["www", "welcome", "claim", "api", "_starfield"]);
-const VALID_HANDLE_RE = /^[a-z0-9](?:[a-z0-9_-]{0,48}[a-z0-9])?$/;
+const VALID_HANDLE_RE = /^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$/;
 const VALID_CONSTELLATION_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/g;
 const textEncoder = new TextEncoder();

@@ -823,9 +823,10 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
             if (bubble && typeof window !== 'undefined') {
                 const rawX = lightRef.current.x || window.innerWidth / 2;
                 const rawY = lightRef.current.y || window.innerHeight * 0.42;
+                const halfW = Math.min(window.innerWidth * 0.44, 170) + 16;
                 setTourBubblePos({
-                    x: Math.max(170, Math.min(window.innerWidth - 170, rawX)),
-                    y: Math.max(150, Math.min(window.innerHeight - 90, rawY)),
+                    x: Math.max(halfW, Math.min(window.innerWidth - halfW, rawX)),
+                    y: Math.max(220, Math.min(window.innerHeight - 96, rawY)),
                 });
             }
         });

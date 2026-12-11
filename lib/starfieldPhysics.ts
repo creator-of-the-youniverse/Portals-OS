@@ -82,7 +82,7 @@ export const ATOM_LANDING_SPEECH_SEQUENCE: readonly AtomSpeechStep[] = [
 export const ATOM_POST_SIGNIN_MESSAGE =
   "Welcome back. Your Youniverses shine blue — drag stars together to weave constellations, or enter any @handle on the line.";
 
-const VALID_HANDLE_RE = /^[a-z0-9](?:[a-z0-9_-]{0,48}[a-z0-9])?$/;
+const VALID_HANDLE_RE = /^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$/;
 const NORMALIZED_SCALE = 1000;
 
 function normalizeHandle(raw: string): string | null {

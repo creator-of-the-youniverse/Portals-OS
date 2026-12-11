@@ -22,6 +22,7 @@ import claimHandler from "../api/claim.ts";
 import passwordLoginHandler from "../api/auth/password/login.ts";
 import { consumeVerificationToken } from "../lib/emailVerification.ts";
 import { isolatedLocalDb, TEST_FIXTURES } from "../lib/localTestDb.ts";
+import { buildPublicStarDTO } from "../lib/starfieldConstellations.ts";
 import {
   ATOM_LANDING_SPEECH_SEQUENCE,
   ATOM_POST_SIGNIN_MESSAGE,
@@ -1123,4 +1124,34 @@ test("11. Continuous drag-to-collect chains multiple Youniverse stars into a sin
     ["alpha", "beta", "delta", "gamma"]
   );
   assert.strictEqual(state.constellations[0].lines.length, 3);
+});
+
+test("12. Starfield and public URL validation reject underscore and single-char handles while allowing hyphenated handles", () => {
+  const verifiedRow = (username) => ({
+    identity_id: `id_${username}`,
+    username,
+    display_name: username,
+    identity_type: "person",
+    created_at: "2026-11-22T00:00:00.000Z",
+    email_verified_at: "2026-11-22T00:00:00.000Z",
+    is_live: true,
+  });
+
+  assert.strictEqual(buildPublicStarDTO(verifiedRow("r12_mwinwot9nzgh"), {}), null);
+  assert.strictEqual(buildPublicStarDTO(verifiedRow("stgtest_angel_1796050464729"), {}), null);
+  assert.strictEqual(buildPublicStarDTO(verifiedRow("a"), {}), null);
+  assert.ok(buildPublicStarDTO(verifiedRow("staging-test-owner"), {}));
+  assert.ok(buildPublicStarDTO(verifiedRow("my-space"), {}));
+
+  assert.strictEqual(buildPublicYouniverseUrl("r12_mwinwot9nzgh", "itsyouonline.com"), "");
+  assert.strictEqual(buildPublicYouniverseUrl("stgtest_angel_1796050464729", "itsyouonline.com"), "");
+  assert.strictEqual(buildPublicYouniverseUrl("a", "itsyouonline.com"), "");
+  assert.strictEqual(
+    buildPublicYouniverseUrl("staging-test-owner", "portals-preview-123.vercel.app"),
+    "/?@=staging-test-owner&view=public"
+  );
+  assert.strictEqual(
+    buildPublicYouniverseUrl("my-space", "itsyouonline.com"),
+    "https://my-space.itsyouonline.com/?view=public"
+  );
 });

@@ -65,6 +65,8 @@ import type {
   StarOverrideRecord,
 } from "./lib/starfieldConstellations";
 
+const ClubYouniverseApp = lazy(() => import("./apps/ClubYouniverse"));
+
 const App: React.FC = () => {
   const windows = useKernel((state) => state.windows);
   const { identity } = useYouniverse();
@@ -244,12 +246,6 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (isYouniverseRoute) return;
-    void fetchStarfieldStars();
-    void hydrateLandingConstellations();
-  }, [isYouniverseRoute, fetchStarfieldStars, hydrateLandingConstellations]);
-
-  useEffect(() => {
     if (typeof window === "undefined") return;
     const onStarClaimed = (event: Event) => {
       const detail = (event as CustomEvent)?.detail;
@@ -309,6 +305,22 @@ const App: React.FC = () => {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  useEffect(() => {
+    if (
+      isYouniverseRoute ||
+      currentPath === "/club" ||
+      currentPath === "/founding-angels" ||
+      currentPath === "/founding-angels/success" ||
+      currentPath === "/founding-angels/cancel" ||
+      currentPath === "/genesis" ||
+      currentPath === "/reset-password"
+    ) {
+      return;
+    }
+    void fetchStarfieldStars();
+    void hydrateLandingConstellations();
+  }, [isYouniverseRoute, currentPath, fetchStarfieldStars, hydrateLandingConstellations]);
 
   const handleVerifiedArrival = useCallback(
     (_sessionToken: string, _workspaceConfig?: any, entitlements?: any) => {
@@ -900,6 +912,7 @@ const App: React.FC = () => {
       new URLSearchParams(window.location.search).get("canceled") === "true");
   const isFoundingAngelsOffer = currentPath === "/founding-angels" && !isFoundingAngelsCancel;
   const isGenesisRegistryRoute = currentPath === "/genesis";
+  const isClubRoute = currentPath === "/club";
   const isResetPasswordRoute = currentPath === "/reset-password";
   useEffect(() => {
     if (!isResetPasswordRoute || typeof window === "undefined") return;
@@ -971,6 +984,7 @@ const App: React.FC = () => {
     !isFoundingAngelsCancel &&
     !isFoundingAngelsOffer &&
     !isGenesisRegistryRoute &&
+    !isClubRoute &&
     !isResetPasswordRoute &&
     !isLoginModalOpen;
 
@@ -1116,6 +1130,69 @@ const App: React.FC = () => {
               setCurrentPath(path.split("?")[0].toLowerCase().replace(/\/+$/, "") || "/");
             }}
           />
+        ) : isClubRoute ? (
+          <div key="club-route" className="fixed inset-0 z-20 flex flex-col bg-zinc-950">
+            <div className="border-b border-white/10 bg-black/80 px-4 py-2 flex items-center justify-between text-xs font-mono">
+              <button
+                type="button"
+                onClick={() => {
+                  window.history.pushState({}, "", "/");
+                  setCurrentPath("/");
+                }}
+                className="text-white/75 hover:text-white transition-colors cursor-pointer"
+              >
+                ← Gateway
+              </button>
+              <div className="flex items-center gap-3">
+                <a
+                  href={resolveFoundingMembershipsUrl("/founding-angels")}
+                  onClick={(e) => {
+                    const target = resolveFoundingMembershipsUrl("/founding-angels");
+                    if (target.startsWith("/")) {
+                      e.preventDefault();
+                      window.history.pushState({}, "", target);
+                      setCurrentPath(target);
+                    }
+                  }}
+                  className="text-amber-200/80 hover:text-amber-100 transition-colors"
+                >
+                  Founding Memberships
+                </a>
+                {landingSignedIn ? (
+                  <a
+                    href={
+                      homeverseHandle && typeof window !== "undefined"
+                        ? buildYouniverseDestinationUrl(homeverseHandle, window.location.hostname)
+                        : "/"
+                    }
+                    className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2.5 py-0.5 text-sky-200 hover:bg-sky-500/20 transition-colors"
+                  >
+                    @{homeverseHandle || ownedHandles[0] || "owner"}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={openGatewayOwnerSignIn}
+                    title="Sign in to your Youniverse"
+                    className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex-1 min-h-0">
+              <Suspense
+                fallback={
+                  <div className="h-full w-full flex items-center justify-center bg-zinc-950 text-xs font-mono text-white/60">
+                    Loading Club Youniverse...
+                  </div>
+                }
+              >
+                <ClubYouniverseApp />
+              </Suspense>
+            </div>
+          </div>
         ) : isResetPasswordRoute ? (
           <PortalBackdrop key="reset-password">
             <div className="relative z-20 w-full max-w-md mx-auto bg-zinc-900/90 border border-zinc-700/60 rounded-2xl p-6 text-zinc-100 font-mono backdrop-blur-xl shadow-2xl">
@@ -1566,7 +1643,7 @@ const App: React.FC = () => {
         onClose={() => setGenesisRegistryOpen(false)}
       />
       <AtomOnboardingTour
-        isGatewayActive={showGateway && !isGenesisRegistryRoute && !isResetPasswordRoute}
+        isGatewayActive={showGateway && !isGenesisRegistryRoute && !isClubRoute && !isResetPasswordRoute}
         isFoundingOfferRoute={isFoundingAngelsOffer}
         isSignedIn={landingSignedIn}
         externalSkipSignal={atomSkipSignal}
@@ -1585,7 +1662,7 @@ const App: React.FC = () => {
         isLandingPage={showGateway}
       />
       <Analytics />
-      {!(isFoundingAngelsSuccess || isFoundingAngelsCancel || isFoundingAngelsOffer || isGenesisRegistryRoute) && (
+      {!(showGateway || isClubRoute || isFoundingAngelsSuccess || isFoundingAngelsCancel || isFoundingAngelsOffer || isGenesisRegistryRoute) && (
         <PwaInstallPrompt />
       )}
     </>
