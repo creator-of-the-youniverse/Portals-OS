@@ -744,8 +744,8 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         }
 
         // Smooth movement towards target or closest edge
-        // Slower lerp when idle for drift effect
-        const lerpFactor = isIdle ? 0.04 : 0.08;
+        // Gentle trailing lag behind cursor; slightly faster when locked to a target
+        const lerpFactor = lockTarget ? 0.04 : isIdle ? 0.018 : 0.025;
 
         // If sticky to an element (and consistent), snap to edge
         // Otherwise drift to target

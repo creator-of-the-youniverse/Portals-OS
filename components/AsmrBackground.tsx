@@ -33,8 +33,8 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
         const PARTICLE_COUNT = (typeof window !== 'undefined' && window.innerWidth < 768) ? 150 : 300;
 
         // These get calculated after init() sets width/height
-        let MAGNETIC_RADIUS = 0; // 30% of screen - inside the portal
-        const VORTEX_STRENGTH = 0.07; // Gentle vortex for smooth swirling rotation
+        let MAGNETIC_RADIUS = 0; // Compact radius around cursor (~12% min dim, max 110px)
+        const VORTEX_STRENGTH = 0.025; // Subtle swirl without wide outward fling
         const PULL_STRENGTH = 0.15; // Pull to keep particles flowing around
 
         // Extended zone: FULL SCREEN - but VERY slow attraction for easter egg
@@ -80,7 +80,7 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
                 const distSq = dx * dx + dy * dy;
                 const magRadSq = MAGNETIC_RADIUS * MAGNETIC_RADIUS;
 
-                if (distSq < magRadSq) {
+                if (distSq < magRadSq && distSq > 0.0001) {
                     const dist = Math.sqrt(distSq);
                     // INSIDE THE CIRCLE: Magnetic vortex with pull + swirl
                     const force = (MAGNETIC_RADIUS - dist) / MAGNETIC_RADIUS;
@@ -95,7 +95,7 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
 
                     // Glow based on proximity and velocity
                     this.frictionGlow = force * 0.7;
-                } else {
+                } else if (distSq > 0.0001) {
                     // OUTSIDE THE CIRCLE: Full screen - VERY slow attraction for easter egg
                     const dist = Math.sqrt(distSq);
                     const maxDist = Math.sqrt(width * width + height * height);
@@ -164,8 +164,8 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
             width = canvas.width = window.innerWidth;
             height = canvas.height = window.innerHeight;
 
-            // Calculate magnetic radius based on actual screen size (30% of smaller dimension)
-            MAGNETIC_RADIUS = Math.min(width, height) * 0.30;
+            // Compact cursor radius so particles stay close rather than clearing a wide ring
+            MAGNETIC_RADIUS = Math.min(110, Math.min(width, height) * 0.12);
 
             particles = [];
             for (let i = 0; i < PARTICLE_COUNT; i++) {
