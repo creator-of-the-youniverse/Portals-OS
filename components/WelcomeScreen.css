@@ -1,6 +1,7 @@
 .welcome-screen-background {
+  background-color: #000000;
   background-image: url('/assets/images/you.png');
-  background-size: cover;
+  background-size: contain;
   background-position: center;
   background-repeat: no-repeat;
 }

@@ -252,6 +252,17 @@ const ClaimYouniverse: React.FC<ClaimYouniverseProps> = ({ prefilledHandle }) =>
 
         if (res.ok && (data.status === "created" || data.status === "pending_verification" || data.status === "verified_creator_claim" || data.success === true)) {
           localStorage.setItem("active_youniverse_handle", cleanHandle);
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("youniverse:star-claimed", {
+                detail: {
+                  handle: cleanHandle,
+                  displayName: cleanHandle,
+                  status: data.status === "verified_creator_claim" ? "verified" : "pending",
+                },
+              })
+            );
+          }
           setEmailSent(data.emailSent === true);
           setStep("atom");
           return;

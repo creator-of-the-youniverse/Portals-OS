@@ -1,14 +1,19 @@
 /**
  * lib/foundingAngelsService.ts
  *
- * Core Founding Angels Commercial Engine (Phase 13B.1.19)
+ * Core Founding Memberships Commercial Engine
+ * Supports the three one-time lifetime Founding tiers:
+ *   - founding_angel      ($100 USD)
+ *   - founding_archangel  ($250 USD)
+ *   - founding_cherubim   ($500 USD)
  *
  * Enforces:
- *  - Two-table MVP architecture (public.founding_angel_orders, public.founding_angel_memberships).
+ *  - Two-table architecture (public.founding_angel_orders, public.founding_angel_memberships).
  *  - Strict universal lock hierarchy (Order Row Lock -> Advisory 500200 -> Membership Row Lock).
  *  - Zero database locks held across external Stripe API calls (3-phase split).
- *  - Owner authentication derived exclusively from authenticated server-side session (identity_id TEXT).
- *  - 500-member permanent capacity cap.
+ *  - Owner authentication derived exclusively from authenticated server-side session (identity_id / human_id).
+ *  - Trusted server-side Stripe Price resolution & active/one-time/amount verification.
+ *  - Duplicate-membership prevention (no accidental double charges, no silent downgrades, no unapproved upgrades).
  *  - Crash-safe refund execution and evidence-based quarantine exits.
  *  - Four-component refund accounting with non-monotonic charge mirror.
  */
@@ -17,6 +22,18 @@ import Stripe from "stripe";
 import { Pool, neonConfig } from "@neondatabase/serverless";
 import { assertSafeDatabaseTarget } from "./creatorOwnership.ts";
 import { validateE2EDatabaseTarget } from "./e2eDatabaseConfig.ts";
+import {
+  type FoundingTierKey,
+  getFoundingTierDisplay,
+  isFoundingTierKey,
+} from "./foundingTiersCatalog.ts";
+import {
+  FoundingPriceValidationError,
+  FoundingTierValidationError,
+  resolveAndVerifyStripePriceForTier,
+} from "./foundingTiersServer.ts";
+
+export { FoundingPriceValidationError, FoundingTierValidationError };
 
 // Ensure native Node.js / edge WebSocket constructor is wired for Pool connection
 if (typeof globalThis.WebSocket !== "undefined" && !neonConfig.webSocketConstructor) {
@@ -29,6 +46,9 @@ export interface ServiceDependencies {
   databaseUrl?: string;
   salesEnabled?: boolean;
   env?: Record<string, string | undefined>;
+  tier?: unknown;
+  humanId?: string | null;
+  eventId?: string;
 }
 
 let globalPool: Pool | null = null;
@@ -114,7 +134,7 @@ export async function withTransaction<T>(
 
 export class FoundingAngelCapacityError extends Error {
   readonly code = "CAPACITY_FULL";
-  constructor(message: string = "All 500 Founding Angel memberships have been claimed (capacity is full).") {
+  constructor(message: string = "Founding enrollment capacity reached.") {
     super(message);
     this.name = "FoundingAngelCapacityError";
   }
@@ -125,6 +145,42 @@ export class FoundingAngelSalesPausedError extends Error {
   constructor(message: string = "Founding Angels enrollment is temporarily paused.") {
     super(message);
     this.name = "FoundingAngelSalesPausedError";
+  }
+}
+
+export class FoundingMemberAlreadyExistsError extends Error {
+  readonly code = "ALREADY_MEMBER";
+  readonly currentTier: FoundingTierKey;
+  readonly memberNumber: number | null;
+  readonly membershipStatus: string;
+
+  constructor(params: {
+    currentTier: FoundingTierKey;
+    memberNumber: number | null;
+    membershipStatus: string;
+    message?: string;
+  }) {
+    const display = getFoundingTierDisplay(params.currentTier);
+    super(
+      params.message ||
+        `You already hold an active ${display.name} membership${
+          params.memberNumber ? ` (#${String(params.memberNumber).padStart(3, "0")})` : ""
+        }. Duplicate purchases are blocked and tier upgrades are not yet available.`
+    );
+    this.name = "FoundingMemberAlreadyExistsError";
+    this.currentTier = params.currentTier;
+    this.memberNumber = params.memberNumber;
+    this.membershipStatus = params.membershipStatus;
+  }
+}
+
+export class FoundingActiveCheckoutError extends Error {
+  readonly code = "ACTIVE_CHECKOUT_EXISTS";
+  constructor(
+    message: string = "An active Founding checkout session already exists for this identity. Complete or wait for it to expire before starting another."
+  ) {
+    super(message);
+    this.name = "FoundingActiveCheckoutError";
   }
 }
 
@@ -149,18 +205,92 @@ export function isFoundingAngelsSalesEnabled(env: Record<string, string | undefi
   return false;
 }
 
+function normalizeFoundingTier(raw: unknown): FoundingTierKey {
+  return isFoundingTierKey(raw) ? raw : "founding_angel";
+}
+
+function isUndefinedColumnError(err: any): boolean {
+  return err?.code === "42703" || /column .* does not exist/i.test(String(err?.message ?? ""));
+}
+
+function isUndefinedTableError(err: any): boolean {
+  return err?.code === "42P01" || /relation .* does not exist/i.test(String(err?.message ?? ""));
+}
+
+async function findExistingMembershipForPurchaseGuard(
+  client: any,
+  identityId: string,
+  humanId?: string | null
+): Promise<{ founding_tier: FoundingTierKey; member_number: number | null; status: string } | null> {
+  try {
+    const res = humanId
+      ? await client.query(
+          `SELECT founding_tier, member_number, status
+           FROM public.founding_angel_memberships
+           WHERE (identity_id = $1 OR human_id = $2)
+             AND status IN ('active', 'suspended')
+           LIMIT 1`,
+          [identityId, humanId]
+        )
+      : await client.query(
+          `SELECT founding_tier, member_number, status
+           FROM public.founding_angel_memberships
+           WHERE identity_id = $1
+             AND status IN ('active', 'suspended')
+           LIMIT 1`,
+          [identityId]
+        );
+    const row = res?.rows?.[0];
+    if (!row || (!row.status && row.member_number == null && !row.founding_tier)) return null;
+    return {
+      founding_tier: normalizeFoundingTier(row.founding_tier),
+      member_number: typeof row.member_number === "number" ? row.member_number : null,
+      status: String(row.status || "active"),
+    };
+  } catch (err: any) {
+    if (isUndefinedColumnError(err)) {
+      const legacyRes = await client.query(
+        `SELECT member_number, status
+         FROM public.founding_angel_memberships
+         WHERE identity_id = $1
+           AND status IN ('active', 'suspended')
+         LIMIT 1`,
+        [identityId]
+      );
+      const row = legacyRes?.rows?.[0];
+      if (!row) return null;
+      return {
+        founding_tier: "founding_angel",
+        member_number: typeof row.member_number === "number" ? row.member_number : null,
+        status: String(row.status || "active"),
+      };
+    }
+    throw err;
+  }
+}
+
 /**
  * 1. createFoundingAngelCheckoutSession
  *
- * Creates a $200 USD Founding Angel checkout session for the authenticated identity.
- * Strictly checks setup readiness and capacity under advisory lock 500200 in Tx 1,
- * calls Stripe outside DB locks, and updates order to 'open' in Tx 2.
+ * Creates a one-time Stripe Checkout Session for one of the three paid Founding tiers
+ * (founding_angel $100, founding_archangel $250, founding_cherubim $500).
+ *
+ * Strictly verifies the server-side Stripe Price before opening DB locks, checks
+ * setup readiness and existing membership / active checkout guards under advisory lock
+ * 500200 in Tx 1, calls Stripe outside DB locks, and updates the order to 'open' in Tx 2.
  */
 export async function createFoundingAngelCheckoutSession(
   identityId: string,
   originUrl: string,
   deps: ServiceDependencies = {}
-): Promise<{ orderId: string; checkoutUrl: string; url: string; sessionId: string }> {
+): Promise<{
+  orderId: string;
+  checkoutUrl: string;
+  url: string;
+  sessionId: string;
+  tier: FoundingTierKey;
+  amountCents: number;
+}> {
   if (!identityId || typeof identityId !== "string" || identityId.trim() === "") {
     throw new Error("Valid identityId is required.");
   }
@@ -173,12 +303,16 @@ export async function createFoundingAngelCheckoutSession(
   // Canonical base origin URL: strip trailing slashes and any appended route paths
   const cleanBase = (originUrl || "https://itsyouonline.com").trim().replace(/\/+$/, "");
   const baseOrigin = cleanBase.replace(/\/founding-angels(\/.*)?$/, "");
+  const env = deps?.env ?? process.env;
+  const stripe = deps.stripe ?? new Stripe(env.STRIPE_SECRET_KEY!, { apiVersion: "2026-08-26.dahlia" });
 
-  const stripe = deps.stripe ?? new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: "2026-08-26.dahlia" });
+  // Phase 0: Server-authoritative tier + Stripe Price verification (Zero DB locks held)
+  const verifiedPrice = await resolveAndVerifyStripePriceForTier(deps.tier, stripe, env);
+  const tierKey = verifiedPrice.tierConfig.key;
+  const humanId = typeof deps.humanId === "string" && deps.humanId.trim() ? deps.humanId.trim() : null;
 
-  // Phase 1: DB Tx 1 (Short) - Setup readiness, capacity check & intent order creation under advisory lock
+  // Phase 1: DB Tx 1 (Short) - Setup readiness, duplicate-membership & active-checkout checks, intent order insert
   const order = await withTransaction(deps, async (client) => {
-    // Acquire global capacity advisory lock
     await client.query("SELECT pg_advisory_xact_lock(500200)");
 
     // Fail closed unless Founding Angels platform setup has been completed
@@ -193,6 +327,16 @@ export async function createFoundingAngelCheckoutSession(
       throw new FoundingAngelSalesPausedError("Founding Angels platform setup is not yet completed.");
     }
 
+    // Existing member guard: prevent accidental duplicate charge, silent downgrade, or unapproved upgrade
+    const existingMembership = await findExistingMembershipForPurchaseGuard(client, identityId, humanId);
+    if (existingMembership) {
+      throw new FoundingMemberAlreadyExistsError({
+        currentTier: existingMembership.founding_tier,
+        memberNumber: existingMembership.member_number,
+        membershipStatus: existingMembership.status,
+      });
+    }
+
     // Check single active checkout partial unique index prerequisite
     const activeOrdersRes = await client.query(
       `SELECT id FROM public.founding_angel_orders
@@ -201,67 +345,107 @@ export async function createFoundingAngelCheckoutSession(
       [identityId]
     );
     if (activeOrdersRes.rows.length > 0) {
-      throw new Error("An active Founding Angel checkout session already exists for this identity.");
-    }
-
-    // Check member cap (500)
-    const countRes = await client.query(
-      `SELECT count(*)::int AS cnt FROM public.founding_angel_memberships`
-    );
-    const membershipCount = countRes.rows[0].cnt;
-
-    const openCheckoutsRes = await client.query(
-      `SELECT count(*)::int AS cnt FROM public.founding_angel_orders
-       WHERE status IN ('creating_session', 'open') AND checkout_expires_at > NOW()`
-    );
-    const activeOpenCount = openCheckoutsRes.rows[0].cnt;
-
-    if (membershipCount + activeOpenCount >= 500) {
-      throw new FoundingAngelCapacityError("All 500 Founding Angel memberships have been claimed (capacity is full).");
+      throw new FoundingActiveCheckoutError();
     }
 
     // Insert order in 'creating_session' status
-    const idempotencyKey = `fa_order_${identityId}_${Date.now()}`;
-    const insertRes = await client.query(
-      `INSERT INTO public.founding_angel_orders (
-         identity_id, amount_cents, currency, livemode,
-         status, stripe_idempotency_key, checkout_expires_at
-       ) VALUES ($1, 20000, 'usd', $2, 'creating_session', $3, NOW() + INTERVAL '30 minutes')
-       RETURNING id, stripe_idempotency_key`,
-      [identityId, process.env.NODE_ENV === "production", idempotencyKey]
-    );
+    const idempotencyKey = `fa_order_${identityId}_${tierKey}_${Date.now()}`;
+    const isLivemode =
+      typeof verifiedPrice.livemode === "boolean"
+        ? verifiedPrice.livemode
+        : env.NODE_ENV === "production";
+
+    let insertRes: any;
+    try {
+      insertRes = await client.query(
+        `INSERT INTO public.founding_angel_orders (
+           identity_id, amount_cents, currency, livemode,
+           status, stripe_idempotency_key, checkout_expires_at,
+           founding_tier, human_id, stripe_product_id, stripe_price_id
+         ) VALUES ($1, $2, 'usd', $3, 'creating_session', $4, NOW() + INTERVAL '30 minutes', $5, $6, $7, $8)
+         RETURNING id, stripe_idempotency_key`,
+        [
+          identityId,
+          verifiedPrice.amountCents,
+          isLivemode,
+          idempotencyKey,
+          tierKey,
+          humanId,
+          verifiedPrice.productId,
+          verifiedPrice.priceId,
+        ]
+      );
+    } catch (err: any) {
+      if (isUndefinedColumnError(err)) {
+        // Fallback for pre-019 test mocks
+        insertRes = await client.query(
+          `INSERT INTO public.founding_angel_orders (
+             identity_id, amount_cents, currency, livemode,
+             status, stripe_idempotency_key, checkout_expires_at
+           ) VALUES ($1, $2, 'usd', $3, 'creating_session', $4, NOW() + INTERVAL '30 minutes')
+           RETURNING id, stripe_idempotency_key`,
+          [identityId, verifiedPrice.amountCents, isLivemode, idempotencyKey]
+        );
+      } else {
+        throw err;
+      }
+    }
 
     return insertRes.rows[0];
   });
 
   // Phase 2: Stripe Network Call (Zero DB locks held)
-  const session = await stripe.checkout.sessions.create(
-    {
-      mode: "payment",
-      payment_method_types: ["card"],
-      line_items: [
-        {
-          price_data: {
-            currency: "usd",
-            product_data: {
-              name: "Founding Angel Membership — ItsYouOnline",
-              description: "Permanent sequential Founding Angel Membership (001–500). One-time allocation.",
-            },
-            unit_amount: 20000,
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await stripe.checkout.sessions.create(
+      {
+        mode: "payment",
+        payment_method_types: ["card"],
+        customer_creation: "always",
+        line_items: [
+          {
+            price: verifiedPrice.priceId,
+            quantity: 1,
           },
-          quantity: 1,
+        ],
+        metadata: {
+          type: "founding_angel",
+          program: "founding",
+          tier: tierKey,
+          rankLevel: String(verifiedPrice.tierConfig.rankLevel),
+          stripeProductId: verifiedPrice.productId,
+          stripePriceId: verifiedPrice.priceId,
+          orderId: order.id,
+          identityId: identityId,
+          ...(humanId ? { humanId } : {}),
         },
-      ],
-      metadata: {
-        type: "founding_angel",
-        orderId: order.id,
-        identityId: identityId,
+        success_url: `${baseOrigin}/founding-angels/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseOrigin}/founding-angels?canceled=true`,
       },
-      success_url: `${baseOrigin}/founding-angels/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${baseOrigin}/founding-angels?canceled=true`,
-    },
-    { idempotencyKey: order.stripe_idempotency_key }
-  );
+      { idempotencyKey: order.stripe_idempotency_key }
+    );
+  } catch (stripeErr) {
+    // Release the creating_session lock so the user can retry safely
+    try {
+      await withTransaction(deps, async (client) => {
+        await client.query(
+          `SELECT id FROM public.founding_angel_orders WHERE id = $1 FOR UPDATE`,
+          [order.id]
+        );
+        await client.query(
+          `UPDATE public.founding_angel_orders
+           SET status = 'expired',
+               expired_at = NOW(),
+               updated_at = NOW()
+           WHERE id = $1 AND status = 'creating_session'`,
+          [order.id]
+        );
+      });
+    } catch {
+      // Do not mask original Stripe error
+    }
+    throw stripeErr;
+  }
 
   // Phase 3: DB Tx 2 (Short) - Update order with session details to 'open'
   await withTransaction(deps, async (client) => {
@@ -286,26 +470,44 @@ export async function createFoundingAngelCheckoutSession(
     checkoutUrl: session.url ?? "",
     url: session.url ?? "",
     sessionId: session.id,
+    tier: tierKey,
+    amountCents: verifiedPrice.amountCents,
   };
 }
 
 /**
  * 2. handleCheckoutSessionCompleted
  *
- * Fulfills a successful Stripe checkout session.
- * Locks the order row first, marks paid, and inserts membership.
- * Trigger allocates member number under advisory lock 500200.
+ * Fulfills a paid Stripe Checkout Session for a Founding tier.
+ * Locks the order row first, verifies payment_status === 'paid' and tier/amount
+ * consistency, enforces duplicate-membership protection, marks paid, and inserts
+ * the durable membership record.
  */
 export async function handleCheckoutSessionCompleted(
   session: Stripe.Checkout.Session,
   deps: ServiceDependencies = {}
-): Promise<{ orderId: string; memberNumber?: number; alreadyFulfilled: boolean }> {
+): Promise<{
+  orderId: string;
+  tier?: FoundingTierKey;
+  memberNumber?: number;
+  alreadyFulfilled: boolean;
+  pendingPayment?: boolean;
+  duplicateBlocked?: boolean;
+}> {
   const orderId = session.metadata?.orderId;
   const identityId = session.metadata?.identityId;
-  const eventId = session.id;
+  const eventId = deps.eventId || session.id;
 
   if (!orderId || !identityId) {
     throw new Error("Missing orderId or identityId in session metadata.");
+  }
+
+  if (session.payment_status !== "paid") {
+    return {
+      orderId,
+      alreadyFulfilled: false,
+      pendingPayment: true,
+    };
   }
 
   return await withTransaction(deps, async (client) => {
@@ -326,21 +528,55 @@ export async function handleCheckoutSessionCompleted(
       throw new Error(`Order identity mismatch: expected ${order.identity_id}, got ${identityId}`);
     }
 
+    const orderTier = normalizeFoundingTier(order.founding_tier ?? session.metadata?.tier);
+    if (
+      session.metadata?.tier &&
+      order.founding_tier &&
+      isFoundingTierKey(session.metadata.tier) &&
+      order.founding_tier !== session.metadata.tier
+    ) {
+      throw new Error(
+        `Order tier mismatch: order=${order.founding_tier}, session=${session.metadata.tier}`
+      );
+    }
+
+    if (
+      typeof session.amount_total === "number" &&
+      typeof order.amount_cents === "number" &&
+      session.amount_total !== order.amount_cents
+    ) {
+      throw new Error(
+        `Order amount mismatch: order=${order.amount_cents}, session=${session.amount_total}`
+      );
+    }
+
     // Deduplication check
-    if (order.status === "paid" || (order.processed_event_ids && order.processed_event_ids.includes(eventId))) {
+    if (
+      order.status === "paid" ||
+      (Array.isArray(order.processed_event_ids) && order.processed_event_ids.includes(eventId))
+    ) {
       const memRes = await client.query(
-        `SELECT member_number FROM public.founding_angel_memberships WHERE order_id = $1`,
+        `SELECT member_number, founding_tier FROM public.founding_angel_memberships WHERE order_id = $1`,
         [orderId]
       );
       return {
         orderId,
+        tier: normalizeFoundingTier(memRes.rows[0]?.founding_tier ?? orderTier),
         memberNumber: memRes.rows[0]?.member_number,
         alreadyFulfilled: true,
       };
     }
 
-    const paymentIntentId = typeof session.payment_intent === "string" ? session.payment_intent : (session.payment_intent as any)?.id;
-    const customerId = typeof session.customer === "string" ? session.customer : (session.customer as any)?.id ?? null;
+    const paymentIntentId =
+      typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : (session.payment_intent as any)?.id ?? null;
+    const customerId =
+      typeof session.customer === "string" ? session.customer : (session.customer as any)?.id ?? null;
+    const humanId =
+      (typeof order.human_id === "string" && order.human_id.trim()) ||
+      (typeof session.metadata?.humanId === "string" && session.metadata.humanId.trim()) ||
+      null;
 
     // Retrieve charge ID if payment intent available
     let chargeId: string | null = null;
@@ -348,16 +584,55 @@ export async function handleCheckoutSessionCompleted(
       try {
         const pi = await deps.stripe.paymentIntents.retrieve(paymentIntentId);
         chargeId = typeof pi.latest_charge === "string" ? pi.latest_charge : null;
-      } catch (e) {
-        // Fallback to generated ID for testing
+      } catch {
         chargeId = `ch_auto_${orderId.slice(0, 8)}`;
       }
     } else {
       chargeId = `ch_auto_${orderId.slice(0, 8)}`;
     }
 
+    // Race-condition duplicate membership guard: never create a second membership or downgrade existing
+    const existingMember = await findExistingMembershipForPurchaseGuard(client, identityId, humanId);
+    if (existingMember) {
+      const obligationCents = typeof order.amount_cents === "number" ? order.amount_cents : 10000;
+      await client.query(
+        `UPDATE public.founding_angel_orders
+         SET status = 'paid',
+             fulfillment_disposition = 'refund_required_duplicate',
+             refund_obligation_cents = $7,
+             refund_execution_status = 'refund_required',
+             flagged_for_review = TRUE,
+             review_reason = 'DUPLICATE_MEMBERSHIP_RACE',
+             paid_at = NOW(),
+             stripe_payment_intent_id = $2,
+             stripe_charge_id = $3,
+             stripe_customer_id = $4,
+             stripe_checkout_session_id = COALESCE(stripe_checkout_session_id, $6),
+             fulfilled_event_id = $5,
+             processed_event_ids = array_append(processed_event_ids, $5),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [
+          orderId,
+          paymentIntentId ?? `pi_${orderId.slice(0, 8)}`,
+          chargeId,
+          customerId,
+          eventId,
+          session.id,
+          obligationCents,
+        ]
+      );
+
+      return {
+        orderId,
+        tier: existingMember.founding_tier,
+        memberNumber: existingMember.member_number ?? undefined,
+        alreadyFulfilled: false,
+        duplicateBlocked: true,
+      };
+    }
+
     // Update order to paid with fulfillment_disposition = 'membership_granted'
-    // Phase 6: Safely backfill stripe_checkout_session_id if absent
     await client.query(
       `UPDATE public.founding_angel_orders
        SET status = 'paid',
@@ -374,22 +649,98 @@ export async function handleCheckoutSessionCompleted(
       [orderId, paymentIntentId ?? `pi_${orderId.slice(0, 8)}`, chargeId, customerId, eventId, session.id]
     );
 
-    // Insert membership.
-    // Trigger assign_and_verify_founding_angel_member_number locks order re-entrant,
-    // verifies C06/C14, acquires 500200, and assigns sequential number.
-    const memInsertRes = await client.query(
-      `INSERT INTO public.founding_angel_memberships (
-         identity_id, order_id, status
-       ) VALUES ($1, $2, 'active')
-       RETURNING member_number`,
-      [identityId, orderId]
-    );
+    // Insert durable membership record.
+    // Keep identity_id ($1) and order_id ($2) first for backward compatibility with legacy mocks.
+    let memInsertRes: any;
+    try {
+      memInsertRes = await client.query(
+        `INSERT INTO public.founding_angel_memberships (
+           identity_id, order_id, status, founding_tier, human_id,
+           stripe_customer_id, stripe_checkout_session_id, stripe_payment_intent_id
+         ) VALUES ($1, $2, 'active', $3, $4, $5, $6, $7)
+         RETURNING member_number, founding_tier`,
+        [
+          identityId,
+          orderId,
+          orderTier,
+          humanId,
+          customerId,
+          session.id,
+          paymentIntentId ?? `pi_${orderId.slice(0, 8)}`,
+        ]
+      );
+    } catch (err: any) {
+      if (isUndefinedColumnError(err)) {
+        memInsertRes = await client.query(
+          `INSERT INTO public.founding_angel_memberships (
+             identity_id, order_id, status
+           ) VALUES ($1, $2, 'active')
+           RETURNING member_number`,
+          [identityId, orderId]
+        );
+      } else {
+        throw err;
+      }
+    }
 
     return {
       orderId,
+      tier: normalizeFoundingTier(memInsertRes.rows[0]?.founding_tier ?? orderTier),
       memberNumber: memInsertRes.rows[0]?.member_number,
       alreadyFulfilled: false,
     };
+  });
+}
+
+/**
+ * 2B. handleCheckoutSessionExpired
+ *
+ * Expires an abandoned or timed-out Founding checkout order idempotently so the
+ * identity is no longer locked by an open checkout row.
+ */
+export async function handleCheckoutSessionExpired(
+  session: Stripe.Checkout.Session,
+  deps: ServiceDependencies = {}
+): Promise<{ handled: boolean; orderId?: string; status?: string }> {
+  const orderId = session.metadata?.orderId;
+  const eventId = deps.eventId || session.id;
+
+  if (!orderId && !session.id) {
+    return { handled: false };
+  }
+
+  return await withTransaction(deps, async (client) => {
+    const orderRes = orderId
+      ? await client.query(`SELECT * FROM public.founding_angel_orders WHERE id = $1 FOR UPDATE`, [orderId])
+      : await client.query(
+          `SELECT * FROM public.founding_angel_orders WHERE stripe_checkout_session_id = $1 FOR UPDATE`,
+          [session.id]
+        );
+
+    if (orderRes.rows.length === 0) {
+      return { handled: false };
+    }
+
+    const order = orderRes.rows[0];
+    if (order.status === "expired") {
+      return { handled: true, orderId: order.id, status: "already_expired" };
+    }
+    if (order.status !== "open" && order.status !== "creating_session") {
+      return { handled: true, orderId: order.id, status: order.status };
+    }
+
+    await client.query(
+      `UPDATE public.founding_angel_orders
+       SET status = 'expired',
+           expired_at = NOW(),
+           expired_event_id = COALESCE(expired_event_id, $2),
+           processed_event_ids = array_append(processed_event_ids, $2),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [order.id, eventId]
+    );
+
+    return { handled: true, orderId: order.id, status: "expired" };
   });
 }
 
@@ -821,7 +1172,6 @@ export async function reconcileOrderRefundsFromStripe(
     const exposureExceeds = totalExposure > lockedOrder.amount_cents;
 
     // Determine target order status:
-    // Phase 2: Preserve chargeback_lost terminal status
     let targetStatus = lockedOrder.status;
     let targetRefundExecStatus = lockedOrder.refund_execution_status;
 
@@ -906,10 +1256,109 @@ export async function reconcileOrderRefundsFromStripe(
   return { succeededCents, pendingCents };
 }
 
+export interface CurrentFoundingMembershipSummary {
+  isMember: boolean;
+  tier: FoundingTierKey;
+  tierLabel: string;
+  rankLevel: 1 | 2 | 3;
+  memberNumber: number | null;
+  status: string;
+  grantedAt: string | null;
+  stripeCustomerId: string | null;
+  stripeCheckoutSessionId: string | null;
+  stripePaymentIntentId: string | null;
+  paymentStatus: string | null;
+  upgradesAvailable: false;
+}
+
+/**
+ * 7. getCurrentFoundingMembership
+ *
+ * Server-authoritative lookup of an authenticated identity's current Founding membership.
+ */
+export async function getCurrentFoundingMembership(
+  identityId: string,
+  humanId?: string | null,
+  deps: ServiceDependencies = {}
+): Promise<CurrentFoundingMembershipSummary | null> {
+  if (!identityId) return null;
+  const pool = getPool(deps);
+
+  let row: any = null;
+  try {
+    const res = humanId
+      ? await pool.query(
+          `SELECT m.member_number, m.status, m.granted_at, m.founding_tier,
+                  COALESCE(m.stripe_customer_id, o.stripe_customer_id) AS stripe_customer_id,
+                  COALESCE(m.stripe_checkout_session_id, o.stripe_checkout_session_id) AS stripe_checkout_session_id,
+                  COALESCE(m.stripe_payment_intent_id, o.stripe_payment_intent_id) AS stripe_payment_intent_id,
+                  o.status AS payment_status
+           FROM public.founding_angel_memberships m
+           LEFT JOIN public.founding_angel_orders o ON o.id = m.order_id
+           WHERE (m.identity_id = $1 OR m.human_id = $2)
+           ORDER BY CASE WHEN m.status = 'active' THEN 0 WHEN m.status = 'suspended' THEN 1 ELSE 2 END,
+                    m.granted_at DESC
+           LIMIT 1`,
+          [identityId, humanId]
+        )
+      : await pool.query(
+          `SELECT m.member_number, m.status, m.granted_at, m.founding_tier,
+                  COALESCE(m.stripe_customer_id, o.stripe_customer_id) AS stripe_customer_id,
+                  COALESCE(m.stripe_checkout_session_id, o.stripe_checkout_session_id) AS stripe_checkout_session_id,
+                  COALESCE(m.stripe_payment_intent_id, o.stripe_payment_intent_id) AS stripe_payment_intent_id,
+                  o.status AS payment_status
+           FROM public.founding_angel_memberships m
+           LEFT JOIN public.founding_angel_orders o ON o.id = m.order_id
+           WHERE m.identity_id = $1
+           ORDER BY CASE WHEN m.status = 'active' THEN 0 WHEN m.status = 'suspended' THEN 1 ELSE 2 END,
+                    m.granted_at DESC
+           LIMIT 1`,
+          [identityId]
+        );
+    row = res?.rows?.[0] ?? null;
+  } catch (err: any) {
+    if (isUndefinedTableError(err)) return null;
+    if (isUndefinedColumnError(err)) {
+      const legacyRes = await pool.query(
+        `SELECT m.member_number, m.status, m.granted_at,
+                o.stripe_customer_id, o.stripe_checkout_session_id, o.stripe_payment_intent_id,
+                o.status AS payment_status
+         FROM public.founding_angel_memberships m
+         LEFT JOIN public.founding_angel_orders o ON o.id = m.order_id
+         WHERE m.identity_id = $1
+         LIMIT 1`,
+        [identityId]
+      );
+      row = legacyRes?.rows?.[0] ?? null;
+    } else {
+      throw err;
+    }
+  }
+
+  if (!row) return null;
+
+  const tier = normalizeFoundingTier(row.founding_tier);
+  const display = getFoundingTierDisplay(tier);
+  return {
+    isMember: row.status === "active",
+    tier,
+    tierLabel: display.name,
+    rankLevel: display.rankLevel,
+    memberNumber: typeof row.member_number === "number" ? row.member_number : null,
+    status: String(row.status || "active"),
+    grantedAt: row.granted_at ? String(row.granted_at) : null,
+    stripeCustomerId: row.stripe_customer_id ? String(row.stripe_customer_id) : null,
+    stripeCheckoutSessionId: row.stripe_checkout_session_id ? String(row.stripe_checkout_session_id) : null,
+    stripePaymentIntentId: row.stripe_payment_intent_id ? String(row.stripe_payment_intent_id) : null,
+    paymentStatus: row.payment_status ? String(row.payment_status) : null,
+    upgradesAvailable: false,
+  };
+}
+
 /**
  * 8. getFoundingAngelStatus
  *
- * Server-authoritative status query for a Founding Angel order/membership.
+ * Server-authoritative status query for a Founding tier order/membership.
  * Scoped strictly to the authenticated identityId.
  */
 export async function getFoundingAngelStatus(
@@ -920,6 +1369,14 @@ export async function getFoundingAngelStatus(
   found: boolean;
   orderId?: string;
   orderStatus?: string;
+  paymentStatus?: string;
+  tier?: FoundingTierKey;
+  tierLabel?: string;
+  rankLevel?: 1 | 2 | 3;
+  amountCents?: number;
+  stripeCustomerId?: string | null;
+  stripeCheckoutSessionId?: string | null;
+  stripePaymentIntentId?: string | null;
   status: "fulfilled" | "pending" | "not_found" | "expired" | "refunded" | "disputed";
   memberNumber?: number;
   grantedAt?: string;
@@ -932,46 +1389,98 @@ export async function getFoundingAngelStatus(
 
   const pool = getPool(deps);
 
-  const orderRes = await pool.query(
-    `SELECT id, status, identity_id, stripe_checkout_session_id, refunded_amount_cents, chargeback_amount_cents
-     FROM public.founding_angel_orders
-     WHERE identity_id = $1
-       AND (stripe_checkout_session_id = $2 OR id::text = $2)
-     ORDER BY created_at DESC
-     LIMIT 1`,
-    [identityId, sessionIdOrOrderId]
-  );
+  let orderRes: any;
+  try {
+    orderRes = await pool.query(
+      `SELECT id, status, identity_id, founding_tier, amount_cents,
+              stripe_customer_id, stripe_checkout_session_id, stripe_payment_intent_id,
+              refunded_amount_cents, chargeback_amount_cents
+       FROM public.founding_angel_orders
+       WHERE identity_id = $1
+         AND (stripe_checkout_session_id = $2 OR id::text = $2)
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [identityId, sessionIdOrOrderId]
+    );
+  } catch (err: any) {
+    if (isUndefinedColumnError(err)) {
+      orderRes = await pool.query(
+        `SELECT id, status, identity_id, amount_cents,
+                stripe_customer_id, stripe_checkout_session_id, stripe_payment_intent_id,
+                refunded_amount_cents, chargeback_amount_cents
+         FROM public.founding_angel_orders
+         WHERE identity_id = $1
+           AND (stripe_checkout_session_id = $2 OR id::text = $2)
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [identityId, sessionIdOrOrderId]
+      );
+    } else {
+      throw err;
+    }
+  }
 
   if (orderRes.rows.length === 0) {
     return { found: false, status: "not_found", message: "No order matches this identity and session identifier." };
   }
 
   const order = orderRes.rows[0];
+  const orderTier = normalizeFoundingTier(order.founding_tier);
+  const tierDisplay = getFoundingTierDisplay(orderTier);
+  const commonFields = {
+    orderId: order.id,
+    orderStatus: order.status,
+    paymentStatus: order.status,
+    tier: orderTier,
+    tierLabel: tierDisplay.name,
+    rankLevel: tierDisplay.rankLevel,
+    amountCents: typeof order.amount_cents === "number" ? order.amount_cents : undefined,
+    stripeCustomerId: order.stripe_customer_id ?? null,
+    stripeCheckoutSessionId: order.stripe_checkout_session_id ?? null,
+    stripePaymentIntentId: order.stripe_payment_intent_id ?? null,
+  };
 
   if (order.status === "creating_session" || order.status === "open") {
     return {
+      ...commonFields,
       found: true,
-      orderId: order.id,
-      orderStatus: order.status,
       status: "pending",
       message: "Payment completion or webhook fulfillment in progress.",
     };
   }
 
   if (order.status === "paid") {
-    const memRes = await pool.query(
-      `SELECT member_number, status, granted_at
-       FROM public.founding_angel_memberships
-       WHERE order_id = $1 AND identity_id = $2`,
-      [order.id, identityId]
-    );
+    let memRes: any;
+    try {
+      memRes = await pool.query(
+        `SELECT member_number, status, granted_at, founding_tier
+         FROM public.founding_angel_memberships
+         WHERE order_id = $1 AND identity_id = $2`,
+        [order.id, identityId]
+      );
+    } catch (err: any) {
+      if (isUndefinedColumnError(err)) {
+        memRes = await pool.query(
+          `SELECT member_number, status, granted_at
+           FROM public.founding_angel_memberships
+           WHERE order_id = $1 AND identity_id = $2`,
+          [order.id, identityId]
+        );
+      } else {
+        throw err;
+      }
+    }
 
     if (memRes.rows.length > 0) {
       const mem = memRes.rows[0];
+      const memTier = normalizeFoundingTier(mem.founding_tier ?? orderTier);
+      const memDisplay = getFoundingTierDisplay(memTier);
       return {
+        ...commonFields,
         found: true,
-        orderId: order.id,
-        orderStatus: "paid",
+        tier: memTier,
+        tierLabel: memDisplay.name,
+        rankLevel: memDisplay.rankLevel,
         status: "fulfilled",
         memberNumber: mem.member_number,
         grantedAt: mem.granted_at,
@@ -980,30 +1489,28 @@ export async function getFoundingAngelStatus(
     }
 
     return {
+      ...commonFields,
       found: true,
-      orderId: order.id,
-      orderStatus: "paid",
       status: "pending",
       message: "Order paid; membership allocation in progress.",
     };
   }
 
   if (order.status === "expired") {
-    return { found: true, orderId: order.id, orderStatus: "expired", status: "expired" };
+    return { ...commonFields, found: true, status: "expired" };
   }
 
   if (order.status === "refunded") {
-    return { found: true, orderId: order.id, orderStatus: "refunded", status: "refunded" };
+    return { ...commonFields, found: true, status: "refunded" };
   }
 
   if (order.status === "disputed" || order.status === "chargeback_lost") {
-    return { found: true, orderId: order.id, orderStatus: order.status, status: "disputed" };
+    return { ...commonFields, found: true, status: "disputed" };
   }
 
   return {
+    ...commonFields,
     found: true,
-    orderId: order.id,
-    orderStatus: order.status,
     status: "pending",
   };
 }

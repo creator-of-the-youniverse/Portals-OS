@@ -179,6 +179,22 @@ async function runTests() {
     async () => {
       await createFoundingAngelCheckoutSession("usr_test123", "https://itsyouonline.com", {
         salesEnabled: true,
+        tier: "founding_angel",
+        stripe: {
+          prices: {
+            retrieve: async () => ({
+              id: "price_1UgFWb6Q96imWgeoPInV6gL1",
+              active: true,
+              type: "one_time",
+              recurring: null,
+              currency: "usd",
+              unit_amount: 10000,
+              livemode: false,
+              product: "prod_VheqtyGR0nqCs5",
+              metadata: { kind: "full", rank_key: "founding_angel" },
+            }),
+          },
+        },
         pool: {
           connect: async () => ({
             query: async (sql) => {
@@ -253,11 +269,25 @@ async function runTests() {
       method: "POST",
       url: "/api/stripe/founding-angels-checkout",
       headers: { host: "itsyouonline.com", origin: "https://itsyouonline.com" },
+      body: { tier: "founding_angel" },
     });
 
     // Mock successful checkout session
     let sessionCreated = false;
     const mockStripe = {
+      prices: {
+        retrieve: async () => ({
+          id: "price_1UgFWb6Q96imWgeoPInV6gL1",
+          active: true,
+          type: "one_time",
+          recurring: null,
+          currency: "usd",
+          unit_amount: 10000,
+          livemode: false,
+          product: "prod_VheqtyGR0nqCs5",
+          metadata: { kind: "full", rank_key: "founding_angel" },
+        }),
+      },
       checkout: {
         sessions: {
           create: async () => {

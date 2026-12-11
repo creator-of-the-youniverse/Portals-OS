@@ -17,11 +17,21 @@ import { checkHandleAvailability } from "../../services/identityService";
 
 interface AtLineGatewayProps {
   onClaim: (handle: string, email: string) => void;
+  onOwnerSignIn?: () => void;
   isLoading?: boolean;
   claimError?: string | null;
+  onSecretSignInTrigger?: () => void;
+  demoHandleValue?: string | null;
+  onUserInteractionSkip?: () => void;
 }
 
-const AtLineGateway: React.FC<AtLineGatewayProps> = ({ onClaim, isLoading = false, claimError = null }) => {
+const AtLineGateway: React.FC<AtLineGatewayProps> = ({
+  onClaim,
+  isLoading = false,
+  claimError = null,
+  demoHandleValue = null,
+  onUserInteractionSkip,
+}) => {
   const [handleInput, setHandleInput] = useState("");
   const [email, setEmail] = useState("");
   const [showEmailField, setShowEmailField] = useState(false);
@@ -29,6 +39,21 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({ onClaim, isLoading = fals
 
   const handleRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (typeof demoHandleValue === "string") {
+      setHandleInput(demoHandleValue);
+    } else if (demoHandleValue === null) {
+      setHandleInput((prev) => (prev === "atom" ? "" : prev));
+    }
+  }, [demoHandleValue]);
+
+  const handleAtSymbolPointerDown = useCallback(
+    (_e: React.PointerEvent<HTMLSpanElement>) => {
+      handleRef.current?.focus();
+    },
+    []
+  );
 
   // Auto-focus the @ line on mount
   useEffect(() => {
@@ -79,6 +104,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({ onClaim, isLoading = fals
 
   const onHandleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (handleLocked) return;
+    onUserInteractionSkip?.();
     const raw = e.target.value.replace(/^@+/, "").replace(/\s/g, "");
     setHandleInput(raw);
   };
@@ -106,26 +132,30 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({ onClaim, isLoading = fals
   const normalized = normalizeHandle(handleInput);
 
   return (
-    <div className="flex flex-col items-center justify-center w-full min-h-[400px]">
+    <div className="flex flex-col items-center justify-center w-full min-h-[400px] pointer-events-none">
       
       {/* ── THE @ LINE ── */}
       <motion.div
         initial={{ opacity: 0, height: 0, scale: 0.9 }}
         animate={{ opacity: 1, height: "auto", scale: 1 }}
         transition={{ duration: 0.6, ease: "easeOut" }}
-        className="flex flex-col items-center justify-center w-full relative z-20"
+        className="flex flex-col items-center justify-center w-full max-w-md relative z-20 pointer-events-auto"
       >
         {/* Smaller, centered container */}
         <div
           className="relative w-64 sm:w-72"
           data-atom="Type any @handle to enter or claim yours"
+          data-testid="at-line-container"
         >
           
           {/* Background tracker for @ symbol */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none font-mono text-xl tracking-wide">
-            {/* The pulsing @ symbol */}
+            {/* The pulsing @ symbol (triple-tap on mobile opens Owner Sign In) */}
             <motion.span
-              className="text-white/60 select-none mr-2"
+              data-at-symbol="true"
+              data-starfield-gesture="true"
+              onPointerDown={handleAtSymbolPointerDown}
+              className="text-white/60 select-none mr-2 pointer-events-auto cursor-pointer relative z-20 px-1 py-1"
               animate={{
                 opacity: handleInput.length > 0 ? 1 : [0.4, 0.8, 0.4],
                 textShadow: handleInput.length > 0

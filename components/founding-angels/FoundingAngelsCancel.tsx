@@ -48,7 +48,7 @@ export const FoundingAngelsCancel: React.FC<FoundingAngelsCancelProps> = ({ onNa
               className="flex-1 py-3 px-6 rounded-xl font-bold uppercase tracking-wider text-xs transition-all duration-300 flex items-center justify-center gap-2 bg-linear-to-r from-amber-400 to-amber-500 text-black hover:brightness-110 shadow-[0_0_20px_rgba(245,158,11,0.2)]"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Retry Founding Offer</span>
+              <span>Return to Founding Tiers</span>
             </button>
             <button
               onClick={() => navigateTo("/")}

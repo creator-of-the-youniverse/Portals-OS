@@ -4,7 +4,11 @@ import React, { useRef, useState, useEffect, useCallback } from "react";
 // import { card } from "@/components/ui/card"; // Assuming 'card' is a shadcn/ui component - Unused in provided code
 import { MessageSquareText } from 'lucide-react'; // Using lucide-react for icons
 import { cn } from "@/lib/utils";
-import { registerBubbleCallback } from "./speechBubbleUtils";
+import {
+    registerBubbleCallback,
+    registerTourBubbleCallback,
+    type InteractiveTourBubble,
+} from "./speechBubbleUtils";
 import { useDiagnosticObserver } from "@/hooks/useDiagnosticObserver";
 import { useBREStore } from "@/store/breStore";
 import {
@@ -12,6 +16,7 @@ import {
     setActiveAtomSession,
     type AtomArchiveSession,
 } from "@/lib/atomArchiveObserver";
+import { ATOM_LANDING_SPEECH_SEQUENCE } from "../lib/starfieldPhysics";
 
 interface LightParticle {
     x: number;
@@ -32,6 +37,7 @@ interface FlowingLightProps {
     activeHandle?: string;
     canArchive?: boolean;
     enableArchiveObserver?: boolean;
+    isLandingPage?: boolean;
 }
 
 interface ChatMessage {
@@ -51,7 +57,8 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     lockTarget,
     activeHandle,
     canArchive = false,
-    enableArchiveObserver = true
+    enableArchiveObserver = true,
+    isLandingPage = false
 }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -62,6 +69,11 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     const particlesRef = useRef<LightParticle[]>([]);
     const [isHovered, setIsHovered] = useState(false);
     const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+    const [tourBubble, setTourBubble] = useState<InteractiveTourBubble | null>(null);
+    const [tourBubblePos, setTourBubblePos] = useState<{ x: number; y: number }>({
+        x: typeof window !== 'undefined' ? window.innerWidth / 2 : 300,
+        y: typeof window !== 'undefined' ? window.innerHeight * 0.42 : 260,
+    });
     const lastChatTimeRef = useRef(0);
     const currentElementRef = useRef<HTMLElement | null>(null);
     const archiveSessionRef = useRef<AtomArchiveSession | null>(null);
@@ -126,22 +138,22 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
 
                     try {
                         const { showSpeechBubble } = await import('./speechBubbleUtils');
-                        
+
                         // Check if we've already explained this exact context
                         if (explainedContextsRef.current.has(context)) {
                             // Don't repeat the same hint if we've already done it, to avoid spam
-                            return; 
+                            return;
                         }
 
                         // We import the AI generator
                         const { generateOneAiHint } = await import('../lib/oneai');
-                        
+
                         // Show a thinking indicator? Not necessary if fast.
                         const memoryContext = archiveSessionRef.current?.getMemoryContextSummary(
                             activeHandleRef.current
                         );
                         const aiHint = await generateOneAiHint(context, memoryContext);
-                        
+
                         explainedContextsRef.current.add(context);
                         // Prevent the cache from growing infinitely
                         if (explainedContextsRef.current.size > 50) {
@@ -177,6 +189,9 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
             if (typeof window === 'undefined' || window.innerWidth >= 768) return;
 
             const target = e.target as HTMLElement;
+            if (target.closest('[data-starfield-gesture], [data-at-symbol], [data-starfield-canvas]')) {
+                return;
+            }
             // Find the nearest interactive ancestor
             let interactiveEl: HTMLElement | null = null;
             let el: HTMLElement | null = target;
@@ -227,7 +242,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                         activeHandleRef.current
                     );
                     const aiHint = await generateOneAiHint(context, memoryContext);
-                    
+
                     explainedContextsRef.current.add(context);
                     if (explainedContextsRef.current.size > 50) {
                         const firstItem = explainedContextsRef.current.values().next().value;
@@ -794,16 +809,31 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         const unregister = registerBubbleCallback((text) => {
             // Clear ALL previous hover hints, keep only the newest one
             setChatMessages([{
-                    id: `oracle-${Date.now()}`,
-                    text: text,
-                    x: lightRef.current.x,
-                    y: lightRef.current.y - 60, // Above the orb
-                    opacity: 0.9,
-                    life: Math.min(180 + text.length * 1.5, 300) // Capped at ~5 seconds max
-                }]);
+                id: `oracle-${Date.now()}`,
+                text: text,
+                x: lightRef.current.x,
+                y: lightRef.current.y - 60, // Above the orb
+                opacity: 0.95,
+                life: Math.min(200 + text.length * 1.5, 360)
+            }]);
             lastChatTimeRef.current = Date.now();
         });
-        return () => { unregister(); };
+        const unregisterTour = registerTourBubbleCallback((bubble) => {
+            setTourBubble(bubble);
+            if (bubble && typeof window !== 'undefined') {
+                const rawX = lightRef.current.x || window.innerWidth / 2;
+                const rawY = lightRef.current.y || window.innerHeight * 0.42;
+                const halfW = Math.min(window.innerWidth * 0.44, 170) + 16;
+                setTourBubblePos({
+                    x: Math.max(halfW, Math.min(window.innerWidth - halfW, rawX)),
+                    y: Math.max(220, Math.min(window.innerHeight - 96, rawY)),
+                });
+            }
+        });
+        return () => {
+            unregister();
+            unregisterTour();
+        };
     }, []);
 
     // Monitor Alignment for Atom's Commentary
@@ -831,8 +861,12 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         }
     }, [alignment.score]);
 
-    // Atom's welcome message on load
+    // Atom's welcome speech (on landing page, AtomOnboardingTour drives Atom's 50%-transparent card manually)
     useEffect(() => {
+        if (isLandingPage) {
+            return;
+        }
+
         const timer = setTimeout(() => {
             setChatMessages([{
                 id: 'welcome',
@@ -845,7 +879,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         }, 500); // Show after half a second
 
         return () => clearTimeout(timer);
-    }, []);
+    }, [isLandingPage]);
 
     const draw = useCallback(() => {
         const canvas = canvasRef.current;
@@ -968,25 +1002,79 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                 style={{ mixBlendMode: 'difference' }}
             />
 
-            {chatMessages.map(msg => (
+            {tourBubble && (
                 <div
-                    key={msg.id}
-                    className="fixed z-10000 flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-2.5 py-1.5 text-xs shadow-lg transition-opacity duration-300"
+                    key={tourBubble.id}
+                    data-testid="atom-onboarding-bubble"
+                    className="fixed z-10002 w-[88vw] max-w-[340px] rounded-2xl border border-cyan-400/35 bg-black/50 px-3.5 py-3 text-xs text-white/95 backdrop-blur-md shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
                     style={{
-                        left: msg.x,
-                        top: msg.y,
-                        opacity: msg.opacity,
+                        left: tourBubblePos.x,
+                        top: tourBubblePos.y,
                         transform: 'translateX(-50%) translateY(-100%)',
-                        pointerEvents: 'none',
-                        maxWidth: '400px',
-                        whiteSpace: 'normal',
-                        wordBreak: 'break-word'
+                        pointerEvents: 'auto',
                     }}
                 >
-                    <MessageSquareText className="h-3 w-3 shrink-0" />
-                    <span>{msg.text}</span>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-1.5">
+                            <MessageSquareText className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-cyan-200">
+                                {tourBubble.speaker || 'ATOM'}
+                            </span>
+                        </div>
+                        <span className="font-mono text-[10px] text-white/50">
+                            {tourBubble.stepIndex + 1}/{tourBubble.totalSteps}
+                        </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-white/90">
+                        {tourBubble.text}
+                    </p>
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <button
+                            type="button"
+                            data-testid="atom-tour-skip-btn"
+                            onClick={tourBubble.onSkip}
+                            className="text-[10px] font-mono uppercase tracking-wider text-white/55 hover:text-white transition-colors cursor-pointer"
+                        >
+                            Skip
+                        </button>
+                        <button
+                            type="button"
+                            data-testid="atom-tour-next-btn"
+                            onClick={tourBubble.onNext}
+                            className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/20 px-3 py-1 text-[11px] font-mono font-semibold uppercase tracking-wider text-cyan-100 hover:bg-cyan-500/35 transition-colors cursor-pointer"
+                        >
+                            {tourBubble.nextLabel}
+                        </button>
+                    </div>
                 </div>
-            ))}
+            )}
+
+            {!tourBubble && chatMessages.map(msg => {
+                const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+                const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+                const clampedX = Math.max(165, Math.min(vw - 165, msg.x));
+                const clampedY = Math.max(96, Math.min(vh - 32, msg.y));
+                return (
+                    <div
+                        key={msg.id}
+                        data-testid="atom-speech-bubble"
+                        className="fixed z-10000 flex items-start gap-2 rounded-2xl border border-cyan-400/30 bg-black/50 px-3.5 py-2.5 text-xs text-white/95 backdrop-blur-md shadow-[0_10px_32px_rgba(0,0,0,0.6)] transition-opacity duration-300"
+                        style={{
+                            left: clampedX,
+                            top: clampedY,
+                            opacity: msg.opacity,
+                            transform: 'translateX(-50%) translateY(-100%)',
+                            pointerEvents: 'none',
+                            maxWidth: '320px',
+                            whiteSpace: 'normal',
+                            wordBreak: 'break-word'
+                        }}
+                    >
+                        <MessageSquareText className="h-3.5 w-3.5 shrink-0 mt-0.5 text-cyan-300" />
+                        <span className="leading-relaxed">{msg.text}</span>
+                    </div>
+                );
+            })}
 
 
         </div>
