@@ -33,8 +33,8 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
         const PARTICLE_COUNT = (typeof window !== 'undefined' && window.innerWidth < 768) ? 150 : 300;
 
         // These get calculated after init() sets width/height
-        let MAGNETIC_RADIUS = 0; // Compact radius around cursor (~12% min dim, max 110px)
-        const VORTEX_STRENGTH = 0.025; // Subtle swirl without wide outward fling
+        let MAGNETIC_RADIUS = 0; // Medium vortex radius around cursor (~18% min dim, max 155px)
+        const VORTEX_STRENGTH = 0.07; // Tangential vortex fling for swirling elements
         const PULL_STRENGTH = 0.15; // Pull to keep particles flowing around
 
         // Extended zone: FULL SCREEN - but VERY slow attraction for easter egg
@@ -164,8 +164,8 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
             width = canvas.width = window.innerWidth;
             height = canvas.height = window.innerHeight;
 
-            // Compact cursor radius so particles stay close rather than clearing a wide ring
-            MAGNETIC_RADIUS = Math.min(110, Math.min(width, height) * 0.12);
+            // Slightly larger vortex radius while keeping cursor zone tighter than full 30%
+            MAGNETIC_RADIUS = Math.min(155, Math.min(width, height) * 0.18);
 
             particles = [];
             for (let i = 0; i < PARTICLE_COUNT; i++) {
