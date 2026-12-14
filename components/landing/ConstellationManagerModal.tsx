@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, FolderPlus, Lock, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { useAccessibleDialog } from "../../hooks/useAccessibleDialog";
 import type {
   ConstellationCollectionRecord,
   ConstellationLayoutMode,
@@ -145,14 +146,13 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
     setConfirmDeleteId(null);
   }, [isOpen, creatingNew, selectedConstellation]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
+  const managerDialogRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleDialog({
+    isOpen,
+    containerRef: managerDialogRef,
+    onClose,
+  });
 
   const filteredConstellations = useMemo(() => {
     if (!activeCollectionFilter) return constellations;
@@ -223,9 +223,11 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
       onClick={onClose}
     >
       <div
+        ref={managerDialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Constellation and Collection Manager"
+        data-atom-id="constellation-manager"
         data-testid="constellation-manager-modal"
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#060a15]/95 text-white shadow-[0_24px_80px_rgba(0,0,0,0.9)]"
@@ -815,6 +817,13 @@ export const StarDetailsModal: React.FC<{
   const [note, setNote] = useState(override?.note ?? "");
   const [accentColor, setAccentColor] = useState(override?.accentColor ?? "");
   const [err, setErr] = useState<string | null>(null);
+  const detailsDialogRef = useRef<HTMLFormElement>(null);
+
+  useAccessibleDialog({
+    isOpen: Boolean(star),
+    containerRef: detailsDialogRef,
+    onClose,
+  });
 
   useEffect(() => {
     setLabel(override?.label ?? "");
@@ -831,6 +840,7 @@ export const StarDetailsModal: React.FC<{
       onClick={onClose}
     >
       <form
+        ref={detailsDialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={`Edit star details for @${star.handle}`}

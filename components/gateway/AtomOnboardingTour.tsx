@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { createMouseShakeDetector } from "../../lib/gatewaySignInGesture";
 import { buildPublicYouniverseUrl } from "../../lib/starfieldPhysics";
 import {
+  setAtomGuidedTarget,
   setInteractiveTourBubble,
   showSpeechBubble,
 } from "../speechBubbleUtils";
+import { detectSystemReducedMotion, loadAtomPreferences } from "../../lib/atomPreferences";
 
 export const ATOM_TOUR_STORAGE_KEY = "atom_onboarding_completed";
 
@@ -140,6 +142,7 @@ export const AtomOnboardingTour: React.FC<AtomOnboardingTourProps> = ({
 
   const stopAndSkip = useCallback(() => {
     markTourDone();
+    setAtomGuidedTarget(null);
     setInteractiveTourBubble(null);
     onDemoInputChange?.(null);
     setBeatIndex(-1);
@@ -219,12 +222,14 @@ export const AtomOnboardingTour: React.FC<AtomOnboardingTourProps> = ({
   // Sync current tour beat into Atom's own speech card (NO auto-advance; user clicks Next)
   useEffect(() => {
     if (beatIndex < 0) {
+      setAtomGuidedTarget(null);
       setInteractiveTourBubble(null);
       return;
     }
 
     if (beatIndex >= TOUR_BEATS.length) {
       markTourDone();
+      setAtomGuidedTarget(null);
       setInteractiveTourBubble(null);
       onDemoInputChange?.(null);
       setBeatIndex(-1);
@@ -249,15 +254,23 @@ export const AtomOnboardingTour: React.FC<AtomOnboardingTourProps> = ({
     }
 
     if (beat.highlightSelector && typeof document !== "undefined") {
+      const reducedMotion =
+        detectSystemReducedMotion() || loadAtomPreferences().reducedMotion;
+      setAtomGuidedTarget({
+        selector: beat.highlightSelector,
+        label: beat.speaker || "Atom",
+      });
       setTimeout(() => {
         const el = document.querySelector(beat.highlightSelector!);
         if (el && "scrollIntoView" in el) {
           (el as HTMLElement).scrollIntoView({
-            behavior: "smooth",
+            behavior: reducedMotion ? "auto" : "smooth",
             block: "center",
           });
         }
-      }, 200);
+      }, 150);
+    } else {
+      setAtomGuidedTarget(null);
     }
 
     setInteractiveTourBubble({
@@ -267,6 +280,8 @@ export const AtomOnboardingTour: React.FC<AtomOnboardingTourProps> = ({
       nextLabel: beat.nextLabel,
       stepIndex: beatIndex,
       totalSteps: TOUR_BEATS.length,
+      highlightSelector: beat.highlightSelector ?? null,
+      kind: "tour",
       onNext: handleNextBeat,
       onSkip: stopAndSkip,
     });
@@ -282,6 +297,7 @@ export const AtomOnboardingTour: React.FC<AtomOnboardingTourProps> = ({
 
   useEffect(() => {
     return () => {
+      setAtomGuidedTarget(null);
       setInteractiveTourBubble(null);
     };
   }, []);

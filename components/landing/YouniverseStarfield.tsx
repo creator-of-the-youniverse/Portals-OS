@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MoreVertical, Sparkles, Telescope } from "lucide-react";
+import { List, MoreVertical, Sparkles, Telescope, X } from "lucide-react";
+import { useAccessibleDialog } from "../../hooks/useAccessibleDialog";
+import {
+  detectSystemReducedMotion,
+  loadAtomPreferences,
+  subscribeAtomPreferences,
+} from "../../lib/atomPreferences";
 import type {
   ConstellationCollectionRecord,
   ConstellationLayoutMode,
@@ -234,6 +240,32 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
   const [statCardStar, setStatCardStar] = useState<PublicStarDTO | null>(null);
   const statCardOpenedAtRef = useRef<number>(0);
   const backdropPointerDownRef = useRef<boolean>(false);
+  const statCardDialogRef = useRef<HTMLDivElement>(null);
+  const explorerDialogRef = useRef<HTMLDivElement>(null);
+  const explorerButtonRef = useRef<HTMLButtonElement>(null);
+  const [explorerOpen, setExplorerOpen] = useState(false);
+  const reducedMotionRef = useRef<boolean>(
+    detectSystemReducedMotion() || loadAtomPreferences().reducedMotion
+  );
+
+  useEffect(() => {
+    const syncReduced = () => {
+      reducedMotionRef.current =
+        detectSystemReducedMotion() || loadAtomPreferences().reducedMotion;
+    };
+    const unsubPrefs = subscribeAtomPreferences((next) => {
+      reducedMotionRef.current = next.reducedMotion || detectSystemReducedMotion();
+    });
+    const mq =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    mq?.addEventListener?.("change", syncReduced);
+    return () => {
+      unsubPrefs();
+      mq?.removeEventListener?.("change", syncReduced);
+    };
+  }, []);
 
   const [contextMenu, setContextMenu] = useState<
     | { kind: "star"; star: PublicStarDTO; x: number; y: number }
@@ -354,17 +386,23 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     };
   }, []);
 
-  // Escape closes open stat card cleanly when no child overlay is active
-  useEffect(() => {
-    if (!statCardStar || contextMenu || managerState.open || starDetailsTarget) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+  useAccessibleDialog({
+    isOpen: Boolean(statCardStar),
+    containerRef: statCardDialogRef,
+    fallbackReturnFocusRef: explorerButtonRef,
+    trapFocus: !contextMenu && !managerState.open && !starDetailsTarget,
+    onClose: () => {
+      if (!contextMenu && !managerState.open && !starDetailsTarget) {
         setStatCardStar(null);
       }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [statCardStar, contextMenu, managerState.open, starDetailsTarget]);
+    },
+  });
+
+  useAccessibleDialog({
+    isOpen: explorerOpen,
+    containerRef: explorerDialogRef,
+    onClose: () => setExplorerOpen(false),
+  });
 
   // Record birth shimmer timestamps when a star is newly claimed or added as pending
   useEffect(() => {
@@ -495,12 +533,13 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       const drag = dragRef.current;
 
       // 1. Step physics for non-dragged stars
+      const isReducedMotion = reducedMotionRef.current;
       bodiesRef.current.forEach((body, h) => {
         const isDraggedStar =
           drag &&
           ((drag.mode === "star" && drag.handle === h) ||
             (drag.mode === "constellation" && drag.groupSnapshot[h] !== undefined));
-        if (isDraggedStar) return;
+        if (isDraggedStar || isReducedMotion) return;
 
         const stepped = stepDriftingStar(body, zone, dt, {
           morphToTarget:
@@ -1480,8 +1519,10 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     <div data-starfield-gesture="true" className="contents select-none">
       <canvas
         ref={canvasRef}
+        data-atom-id="starfield-canvas"
         data-starfield-canvas="true"
         data-starfield-gesture="true"
+        aria-label="Youniverse Starfield sky canvas"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
@@ -1491,6 +1532,23 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         style={{ cursor: cursorMode, touchAction: isSignedIn ? "none" : "auto" }}
         className="fixed inset-0 z-[15] block w-full h-full pointer-events-auto"
       />
+
+      {/* Keyboard & Screen-Reader Starfield Explorer Trigger */}
+      <div className="fixed top-3 right-3 z-30 pointer-events-auto flex items-center gap-2">
+        <button
+          ref={explorerButtonRef}
+          type="button"
+          data-atom-id="starfield-explorer-btn"
+          data-testid="starfield-accessible-list-btn"
+          onClick={() => setExplorerOpen(true)}
+          aria-expanded={explorerOpen}
+          aria-controls="starfield-explorer-dialog"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/85 px-3 py-1.5 font-mono text-[11px] text-slate-100 hover:border-cyan-300/60 hover:bg-slate-900 transition-colors shadow-[0_6px_24px_rgba(0,0,0,0.6)] backdrop-blur-md cursor-pointer"
+        >
+          <List className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+          <span>Stars ({stars.length})</span>
+        </button>
+      </div>
 
       {/* Owner Starfield Toolbar */}
       {isSignedIn && (
@@ -1770,9 +1828,11 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           }}
         >
           <div
+            ref={statCardDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={`Younique Stat Card for @${statCardStar.handle}`}
+            data-atom-id="younique-stat-card"
             data-testid="younique-stat-card"
             className="w-full max-w-md rounded-2xl border border-white/15 bg-[#060913]/95 p-5 text-left shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
             onClick={(e) => e.stopPropagation()}
@@ -2157,6 +2217,109 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         contextStarHandle={observatoryState.starHandle}
         onClose={() => setObservatoryState({ open: false, starHandle: null })}
       />
+
+      {/* Keyboard-Accessible Starfield Explorer Drawer */}
+      {explorerOpen && (
+        <div
+          className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-end bg-black/65 backdrop-blur-sm"
+          onClick={() => setExplorerOpen(false)}
+        >
+          <div
+            ref={explorerDialogRef}
+            id="starfield-explorer-dialog"
+            data-testid="starfield-explorer-dialog"
+            data-scrollable="true"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="starfield-explorer-heading"
+            onClick={(e) => e.stopPropagation()}
+            className="h-full w-full max-w-sm overflow-y-auto border-l border-white/15 bg-[#060a15]/98 p-5 text-left text-slate-100 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div>
+                <h2 id="starfield-explorer-heading" className="font-mono text-sm font-bold text-white">
+                  Starfield Explorer
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-300">
+                  Browse Youniverses and constellations with keyboard navigation.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Starfield Explorer"
+                onClick={() => setExplorerOpen(false)}
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-200 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {isSignedIn && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExplorerOpen(false);
+                    setManagerState({
+                      open: true,
+                      tab: "constellations",
+                      constellationId: constellations[0]?.id ?? null,
+                      starHandle: null,
+                    });
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 font-mono text-xs text-cyan-100 hover:bg-cyan-500/25 cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Manage Constellations ({constellations.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExplorerOpen(false);
+                    setObservatoryState({ open: true, starHandle: null });
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-xs text-sky-100 hover:bg-sky-500/25 cursor-pointer"
+                >
+                  <Telescope className="h-3.5 w-3.5" aria-hidden="true" />
+                  Open Observatory
+                </button>
+              </div>
+            )}
+
+            <ul className="mt-4 space-y-2" aria-label="Stars in sky">
+              {stars.map((s) => {
+                const group = findConstellationForStar(constellations, s.handle);
+                return (
+                  <li key={s.handle}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExplorerOpen(false);
+                        statCardOpenedAtRef.current = performance.now();
+                        setStatCardStar(s);
+                      }}
+                      className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-left hover:border-cyan-400/50 hover:bg-cyan-500/10 transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs font-semibold text-white truncate">
+                          @{s.handle}
+                        </div>
+                        <div className="text-[11px] text-slate-300 truncate">
+                          {s.displayName}
+                          {group ? ` · ${group.name || "Constellation"}` : ""}
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-cyan-300">
+                        Inspect
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

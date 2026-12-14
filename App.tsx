@@ -25,6 +25,7 @@ import { Analytics } from "@vercel/analytics/react";
 import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
 import YouuniverseRadioBar from "./components/YouuniverseRadioBar";
 import { FlowingLight } from "./components/FlowingLight";
+import { AtomAccessibilityControls } from "./components/AtomAccessibilityControls";
 
 // First-Touch Onboarding System
 import AtLineGateway from "./components/gateway/AtLineGateway";
@@ -1173,6 +1174,10 @@ const App: React.FC = () => {
 
   return (
     <>
+      <a href="#main-content" className="skip-to-main">
+        Skip to main content
+      </a>
+      <main id="main-content" tabIndex={-1} className="relative h-full w-full">
       <AnimatePresence mode="sync">
         {/* Founding Angels dedicated routes */}
         {isFoundingAngelsSuccess ? (
@@ -1209,14 +1214,17 @@ const App: React.FC = () => {
           />
         ) : isClubRoute ? (
           <div key="club-route" className="fixed inset-0 z-20 flex flex-col bg-zinc-950">
-            <div className="border-b border-white/10 bg-black/80 px-4 py-2 flex items-center justify-between text-xs font-mono">
+            <nav
+              aria-label="Club Youniverse navigation"
+              className="border-b border-white/10 bg-black/80 px-4 py-2 flex items-center justify-between text-xs font-mono"
+            >
               <button
                 type="button"
                 onClick={() => {
                   window.history.pushState({}, "", "/");
                   setCurrentPath("/");
                 }}
-                className="text-white/75 hover:text-white transition-colors cursor-pointer"
+                className="min-h-[36px] inline-flex items-center px-2 text-slate-200 hover:text-white transition-colors cursor-pointer"
               >
                 ← Gateway
               </button>
@@ -1231,7 +1239,7 @@ const App: React.FC = () => {
                       setCurrentPath(target);
                     }
                   }}
-                  className="text-amber-200/80 hover:text-amber-100 transition-colors"
+                  className="text-amber-200/90 hover:text-amber-100 transition-colors"
                 >
                   Founding Memberships
                 </a>
@@ -1251,13 +1259,13 @@ const App: React.FC = () => {
                     type="button"
                     onClick={openGatewayOwnerSignIn}
                     title="Sign in to your Youniverse"
-                    className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-slate-100 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                   >
                     Sign In
                   </button>
                 )}
               </div>
-            </div>
+            </nav>
             <div className="flex-1 min-h-0">
               <Suspense
                 fallback={
@@ -1401,15 +1409,16 @@ const App: React.FC = () => {
                   exit={{ opacity: 0, scale: 1.05 }}
                   transition={{ duration: 0.8, ease: "easeInOut" }}
                 >
-                  {/* Minimalist footer watermark with quiet typographic Founding Memberships & Discord entries (no pill) */}
-                  <motion.div
+                  {/* Accessible footer landmark with high-contrast links */}
+                  <motion.footer
+                    aria-label="Platform footer links"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ delay: 1.6, duration: 1.2 }}
-                    className="absolute bottom-8 inset-x-4 z-30 pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-[10px] font-mono tracking-[0.26em] uppercase"
+                    className="absolute bottom-6 inset-x-4 z-30 pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-[11px] font-mono tracking-[0.2em] uppercase"
                   >
-                    <span className="text-white/20">The Youniverse · ItsYouOnline.com</span>
-                    <span aria-hidden="true" className="text-white/15">·</span>
+                    <span className="text-slate-300/85">The Youniverse · ItsYouOnline.com</span>
+                    <span aria-hidden="true" className="text-slate-400/65">·</span>
                     <a
                       href={resolveFoundingMembershipsUrl("/founding-angels")}
                       onClick={(e) => {
@@ -1420,22 +1429,24 @@ const App: React.FC = () => {
                           setCurrentPath(target);
                         }
                       }}
+                      data-atom-id="gateway-founding-link"
                       data-testid="gateway-founding-memberships-link"
-                      className="text-white/35 hover:text-amber-200/85 transition-colors whitespace-nowrap py-1 px-1 touch-manipulation"
+                      className="inline-flex min-h-[36px] items-center text-slate-200 hover:text-amber-200 transition-colors whitespace-nowrap py-1 px-1.5 touch-manipulation"
                     >
                       Founding Memberships
                     </a>
-                    <span aria-hidden="true" className="text-white/15">·</span>
+                    <span aria-hidden="true" className="text-slate-400/65">·</span>
                     <a
                       href="https://discord.gg/9WyB8n6jM4"
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-atom-id="gateway-discord-link"
                       data-testid="gateway-discord-link"
-                      className="text-white/35 hover:text-indigo-200/85 transition-colors whitespace-nowrap py-1 px-1 touch-manipulation"
+                      className="inline-flex min-h-[36px] items-center text-slate-200 hover:text-indigo-200 transition-colors whitespace-nowrap py-1 px-1.5 touch-manipulation"
                     >
                       Discord
                     </a>
-                  </motion.div>
+                  </motion.footer>
                   {landingSignedIn && (
                     <div className="fixed bottom-6 right-6 z-30 pointer-events-auto flex items-center gap-2 rounded-full border border-sky-400/35 bg-black/70 px-3.5 py-1.5 text-[11px] font-mono text-sky-200 backdrop-blur-md shadow-[0_0_20px_rgba(56,189,248,0.2)]">
                       <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
@@ -1663,6 +1674,7 @@ const App: React.FC = () => {
           </motion.div>
         ) : null}
       </AnimatePresence>
+      </main>
       {/* Verification failure banner — rendered outside the routing AnimatePresence
           so it is visible regardless of current route. */}
       <AnimatePresence>
@@ -1758,12 +1770,9 @@ const App: React.FC = () => {
         onDemoInputChange={setAtomDemoHandle}
       />
       <FlowingLight
-        className="fixed inset-0 z-[10001] pointer-events-none bg-transparent"
-        particleCount={typeof window !== "undefined" && window.innerWidth < 768 ? 40 : 80}
-        activeHandle={identity?.username || onboarding.handle || undefined}
-        canArchive={Boolean(subdomainOsActive)}
-        isLandingPage={showGateway}
+        isThinking={isClaimLoading}
       />
+      <AtomAccessibilityControls />
       <Analytics />
       {!(showGateway || isClubRoute || isFoundingAngelsSuccess || isFoundingAngelsCancel || isFoundingAngelsOffer || isGenesisRegistryRoute) && (
         <PwaInstallPrompt />

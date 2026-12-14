@@ -148,7 +148,9 @@ test("8. Gateway source preserves no-pill design and starfield/constellation com
     path.join(rootDir, "components", "PublicYouniverse.tsx"),
     "utf8",
   );
-  assert.match(publicSource, /data-testid="atom-youniverse-tour-banner"/);
+  assert.doesNotMatch(publicSource, /data-testid="atom-youniverse-tour-banner"/);
+  assert.match(publicSource, /setInteractiveTourBubble\(/);
+  assert.match(publicSource, /data-testid="atom-tour-return-gateway"|actionHref:\s*returnToGatewayUrl/);
 });
 
 test("9. Mobile coordinator: @ Line double-tap skips/focuses without triggering Owner Sign In, while screen triple-tap opens Owner Sign In", async () => {

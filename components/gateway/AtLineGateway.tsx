@@ -210,7 +210,10 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
             }}
             onKeyDown={onHandleKeyDown}
             disabled={handleLocked || isLoading}
+            data-atom-id="gateway-at-line"
             aria-label="Enter @handle to enter or claim your Youniverse"
+            aria-invalid={Boolean(claimError)}
+            aria-describedby={claimError ? "gateway-claim-error" : undefined}
             placeholder={handleInput === "" ? "      " : ""}
             autoComplete="off"
             spellCheck={false}
@@ -258,11 +261,15 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
                     transition={{ duration: 0.4, ease: "easeOut" }}
                     className="w-full max-w-md mt-6"
                   >
-                    <p className="text-xs text-white/30 font-mono tracking-wide mb-2 text-center">
+                    <label
+                      htmlFor="gateway-email-input"
+                      className="block text-xs text-slate-300 font-mono tracking-wide mb-2 text-center"
+                    >
                       enter your email to claim your domain
-                    </p>
+                    </label>
                     <div className="relative">
                       <input
+                        id="gateway-email-input"
                         ref={emailRef}
                         type="email"
                         value={email}
@@ -271,7 +278,8 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
                         disabled={isLoading}
                         placeholder="email@address.com"
                         autoComplete="email"
-                        className="w-full bg-transparent border-none text-white font-mono text-sm tracking-wide px-4 py-2.5 focus:outline-none placeholder:text-white/20 caret-cyan-400 text-center selection:bg-cyan-900/50"
+                        aria-invalid={Boolean(claimError)}
+                        className="w-full bg-transparent border-none text-white font-mono text-sm tracking-wide px-4 py-2.5 focus:outline-none placeholder:text-slate-400/60 caret-cyan-400 text-center selection:bg-cyan-900/50"
                         style={{ caretColor: "#22d3ee" }}
                       />
                       <div className="absolute bottom-0 left-0 right-0 h-[1px] bg-white/20" />
@@ -288,9 +296,11 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
                           className="flex justify-center mt-5"
                         >
                           <button
+                            type="button"
+                            data-atom-id="gateway-auth-submit"
                             onClick={submitClaim}
                             disabled={isLoading}
-                            className="group flex items-center gap-2 px-6 py-2 rounded-full border border-white/20 bg-white/5 text-white/80 text-xs font-mono tracking-widest uppercase hover:bg-white/10 hover:border-white/30 transition-all disabled:opacity-50 backdrop-blur-sm"
+                            className="group flex min-h-[44px] items-center gap-2 px-6 py-2 rounded-full border border-white/25 bg-white/10 text-white text-xs font-mono tracking-widest uppercase hover:bg-white/15 hover:border-white/40 transition-all disabled:opacity-50 backdrop-blur-sm cursor-pointer"
                           >
                             {isLoading ? (
                               <>
@@ -325,11 +335,13 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -4 }}
                     transition={{ duration: 0.3 }}
+                    id="gateway-claim-error"
                     className="flex justify-center mt-4"
                     role="alert"
+                    aria-live="assertive"
                   >
-                    <div className="flex items-center gap-2 py-1.5 px-4 rounded-full border border-amber-500/20 bg-amber-950/10 backdrop-blur-sm">
-                      <span className="text-xs font-mono text-amber-400 tracking-wide">
+                    <div className="flex items-center gap-2 py-1.5 px-4 rounded-full border border-amber-400/40 bg-amber-950/75 backdrop-blur-sm">
+                      <span className="text-xs font-mono text-amber-200 tracking-wide">
                         {claimError}
                       </span>
                     </div>

@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { MULTIVERSE_OBSERVATORY_URL } from "../../lib/starfieldActions";
+import { useAccessibleDialog } from "../../hooks/useAccessibleDialog";
 
 export interface MultiverseObservatoryWindowProps {
   isOpen: boolean;
@@ -55,6 +56,13 @@ export const MultiverseObservatoryWindow: React.FC<MultiverseObservatoryWindowPr
   const [showSlowHint, setShowSlowHint] = useState(false);
   const [iframeKey, setIframeKey] = useState(0);
   const [interacting, setInteracting] = useState<"drag" | "resize" | null>(null);
+  const observatoryDialogRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleDialog({
+    isOpen: isOpen && !minimized,
+    containerRef: observatoryDialogRef,
+    onClose,
+  });
 
   const interactionRef = useRef<{
     type: "drag" | "resize";
@@ -173,8 +181,11 @@ export const MultiverseObservatoryWindow: React.FC<MultiverseObservatoryWindowPr
       )}
 
       <div
+        ref={observatoryDialogRef}
         role="dialog"
+        aria-modal="true"
         aria-label="ItsYouOnline Multiverse Observatory"
+        data-atom-id="observatory-window"
         data-testid="multiverse-observatory-window"
         className="fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-cyan-400/30 bg-[#050811]/95 text-white shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl pointer-events-auto"
         style={

@@ -1,4 +1,9 @@
 import React, { useEffect, useRef } from 'react';
+import {
+  detectSystemReducedMotion,
+  loadAtomPreferences,
+  subscribeAtomPreferences,
+} from '../lib/atomPreferences';
 
 /**
  * ASMRStaticBackground Component
@@ -173,16 +178,21 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
             }
         };
 
+        let isReducedMotion =
+            loadAtomPreferences().reducedMotion || detectSystemReducedMotion();
+
         const render = () => {
             // Create slight motion blur effect
-            ctx.fillStyle = 'rgba(10, 10, 12, 0.25)';
+            ctx.fillStyle = isReducedMotion ? 'rgb(10, 10, 12)' : 'rgba(10, 10, 12, 0.25)';
             ctx.fillRect(0, 0, width, height);
 
             // Reset counter for this frame
             particlesInVortex = 0;
 
             particles.forEach(p => {
-                p.update();
+                if (!isReducedMotion) {
+                    p.update();
+                }
                 p.draw();
 
                 // Count particles inside the core vortex
@@ -218,6 +228,18 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
             }
         };
 
+        const updateReducedMotion = () => {
+            isReducedMotion = loadAtomPreferences().reducedMotion || detectSystemReducedMotion();
+        };
+        const unsubPrefs = subscribeAtomPreferences((next) => {
+            isReducedMotion = next.reducedMotion || detectSystemReducedMotion();
+        });
+        const mediaQuery =
+            typeof window.matchMedia === 'function'
+                ? window.matchMedia('(prefers-reduced-motion: reduce)')
+                : null;
+        mediaQuery?.addEventListener?.('change', updateReducedMotion);
+
         window.addEventListener('resize', init);
         window.addEventListener('mousemove', handleMouseMove);
         window.addEventListener('touchmove', handleTouchMove);
@@ -226,6 +248,8 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
         render();
 
         return () => {
+            unsubPrefs();
+            mediaQuery?.removeEventListener?.('change', updateReducedMotion);
             window.removeEventListener('resize', init);
             window.removeEventListener('mousemove', handleMouseMove);
             window.removeEventListener('touchmove', handleTouchMove);
@@ -236,6 +260,7 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
     return (
         <canvas
             ref={canvasRef}
+            aria-hidden="true"
             className="absolute inset-0 w-full h-full"
             style={{ pointerEvents: 'auto' }}
         />

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Lock, Mail, Key, X, ArrowRight, Loader2, CheckCircle2, ShieldCheck, Fingerprint, UserPlus } from 'lucide-react';
 import { validateOwnerTokenOnServer, signInWithPassword, requestPasswordRecovery, enrollWithPassword, signInWithPasskey } from '../../lib/ownerAuth';
 import { getPasskeyReadiness } from '../../lib/passkeyScaffolding';
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog';
 
 interface OwnerLoginModalProps {
   isOpen: boolean;
@@ -28,6 +29,15 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useAccessibleDialog({
+    isOpen,
+    containerRef: modalRef,
+    initialFocusRef: closeButtonRef,
+    onClose,
+  });
 
   React.useEffect(() => {
     if (isOpen && initialMode) {
@@ -204,8 +214,11 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
 
         {/* Modal Window */}
         <motion.div
+          ref={modalRef}
           role="dialog"
           aria-modal="true"
+          aria-labelledby="owner-auth-modal-heading"
+          data-atom-id="owner-login-modal"
           initial={{ opacity: 0, scale: 0.95, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 16 }}
@@ -217,8 +230,10 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
 
           {/* Close button */}
           <button
+            ref={closeButtonRef}
+            type="button"
             onClick={onClose}
-            className="absolute top-4 right-4 p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
+            className="absolute top-4 right-4 p-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
             aria-label="Close owner login"
           >
             <X className="w-4 h-4" />
@@ -230,7 +245,7 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-white tracking-tight">
+              <h2 id="owner-auth-modal-heading" className="text-base font-semibold text-white tracking-tight">
                 Owner Authentication
               </h2>
               <p className="text-xs text-zinc-400 font-mono">
@@ -282,14 +297,14 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
 
           {/* Status Notifications */}
           {errorMessage && (
-            <div className="mb-4 p-3 rounded-lg bg-amber-950/40 border border-amber-500/20 text-amber-300 text-xs font-mono leading-relaxed">
+            <div role="alert" aria-live="assertive" className="mb-4 p-3 rounded-lg bg-amber-950/60 border border-amber-400/40 text-amber-200 text-xs font-mono leading-relaxed">
               {errorMessage}
             </div>
           )}
 
           {successMessage && (
-            <div className="mb-4 p-3 rounded-lg bg-emerald-950/40 border border-emerald-500/20 text-emerald-300 text-xs font-mono leading-relaxed flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+            <div role="status" aria-live="polite" className="mb-4 p-3 rounded-lg bg-emerald-950/60 border border-emerald-400/40 text-emerald-200 text-xs font-mono leading-relaxed flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300 mt-0.5" />
               <span>{successMessage}</span>
             </div>
           )}
@@ -298,44 +313,48 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
           {authMode === 'password' ? (
             <form onSubmit={handlePasswordSignIn} className="space-y-4">
               <div>
-                <label className="block text-xs font-mono text-zinc-400 mb-1.5">
+                <label htmlFor="owner-login-email" className="block text-xs font-mono text-zinc-300 mb-1.5">
                   Owner Email Address
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" aria-hidden="true" />
                   <input
+                    id="owner-login-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@domain.com"
                     required
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded-lg text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-all font-mono"
+                    aria-invalid={Boolean(errorMessage)}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
                   />
                 </div>
               </div>
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-xs font-mono text-zinc-400">
+                  <label htmlFor="owner-login-password" className="text-xs font-mono text-zinc-300">
                     Account Password
                   </label>
                   <button
                     type="button"
                     onClick={() => { setAuthMode('recover'); resetMessages(); }}
-                    className="text-[11px] font-mono text-emerald-400 hover:underline"
+                    className="text-[11px] font-mono text-emerald-300 hover:underline cursor-pointer"
                   >
                     Forgot password?
                   </button>
                 </div>
                 <div className="relative">
-                  <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+                  <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" aria-hidden="true" />
                   <input
+                    id="owner-login-password"
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
                     required
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded-lg text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-all font-mono"
+                    aria-invalid={Boolean(errorMessage)}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
                   />
                 </div>
               </div>
@@ -364,52 +383,58 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                 First-time setup. Your email must already be verified. You'll set a permanent password here.
               </div>
               <div>
-                <label className="block text-xs font-mono text-zinc-400 mb-1.5">
+                <label htmlFor="owner-enroll-email" className="block text-xs font-mono text-zinc-300 mb-1.5">
                   Verified Email Address
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" aria-hidden="true" />
                   <input
+                    id="owner-enroll-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@domain.com"
                     required
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-800 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-lg text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-all font-mono"
+                    aria-invalid={Boolean(errorMessage)}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-mono text-zinc-400 mb-1.5">
+                <label htmlFor="owner-enroll-password" className="block text-xs font-mono text-zinc-300 mb-1.5">
                   Choose Password
                 </label>
                 <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" aria-hidden="true" />
                   <input
+                    id="owner-enroll-password"
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Min 10 chars, upper + lower + number"
                     required
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-800 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-lg text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-all font-mono"
+                    aria-invalid={Boolean(errorMessage)}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-mono text-zinc-400 mb-1.5">
+                <label htmlFor="owner-enroll-confirm-password" className="block text-xs font-mono text-zinc-300 mb-1.5">
                   Confirm Password
                 </label>
                 <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" aria-hidden="true" />
                   <input
+                    id="owner-enroll-confirm-password"
                     type="password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="••••••••••••"
                     required
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-800 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-lg text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-all font-mono"
+                    aria-invalid={Boolean(errorMessage)}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
                   />
                 </div>
               </div>
@@ -478,18 +503,20 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
           ) : (
             <form onSubmit={handlePasswordRecovery} className="space-y-4">
               <div>
-                <label className="block text-xs font-mono text-zinc-400 mb-1.5">
+                <label htmlFor="owner-recover-email" className="block text-xs font-mono text-zinc-300 mb-1.5">
                   Registered Account Email
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" aria-hidden="true" />
                   <input
+                    id="owner-recover-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@domain.com"
                     required
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded-lg text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-all font-mono"
+                    aria-invalid={Boolean(errorMessage)}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
                   />
                 </div>
               </div>

@@ -1,60 +1,108 @@
 /**
- * Speech bubble utilities for the voice assistant overlay
+ * Single authoritative speech & spatial-guidance bus for ATOM.
  */
 
+export type AtomSpeechKind =
+  | 'welcome'
+  | 'tour'
+  | 'contextual'
+  | 'status'
+  | 'error';
 
 export interface InteractiveTourBubble {
-    id: string;
-    speaker?: string;
-    text: string;
-    nextLabel: string;
-    stepIndex: number;
-    totalSteps: number;
-    onNext: () => void;
-    onSkip: () => void;
+  id: string;
+  speaker?: string;
+  text: string;
+  nextLabel: string;
+  stepIndex: number;
+  totalSteps: number;
+  highlightSelector?: string | null;
+  actionHref?: string;
+  actionLabel?: string;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
+  dataTestId?: string;
+  kind?: AtomSpeechKind;
+  onNext: () => void;
+  onSkip: () => void;
+}
+
+export interface AtomGuidedTarget {
+  selector: string | null;
+  label?: string;
+  paused?: boolean;
 }
 
 const listeners = new Set<(text: string) => void>();
 const tourBubbleListeners = new Set<(bubble: InteractiveTourBubble | null) => void>();
-let currentTourBubble: InteractiveTourBubble | null = null;
+const guidedTargetListeners = new Set<(target: AtomGuidedTarget | null) => void>();
+const replayListeners = new Set<() => void>();
+const explainListeners = new Set<() => void>();
 
-/**
- * Register callback for adding speech bubbles
- * Returns a cleanup function
- */
+let currentTourBubble: InteractiveTourBubble | null = null;
+let currentGuidedTarget: AtomGuidedTarget | null = null;
+
 export const registerBubbleCallback = (callback: (text: string) => void) => {
-    listeners.add(callback);
-    return () => listeners.delete(callback);
+  listeners.add(callback);
+  return () => {
+    listeners.delete(callback);
+  };
+};
+
+export const unregisterBubbleCallback = (callback: (text: string) => void) => {
+  listeners.delete(callback);
 };
 
 export const registerTourBubbleCallback = (
-    callback: (bubble: InteractiveTourBubble | null) => void
+  callback: (bubble: InteractiveTourBubble | null) => void,
 ) => {
-    tourBubbleListeners.add(callback);
-    callback(currentTourBubble);
-    return () => tourBubbleListeners.delete(callback);
+  tourBubbleListeners.add(callback);
+  callback(currentTourBubble);
+  return () => {
+    tourBubbleListeners.delete(callback);
+  };
 };
 
 export const setInteractiveTourBubble = (bubble: InteractiveTourBubble | null) => {
-    currentTourBubble = bubble;
-    tourBubbleListeners.forEach(callback => callback(bubble));
+  currentTourBubble = bubble;
+  tourBubbleListeners.forEach((callback) => callback(bubble));
 };
 
-/**
- * Unregister bubble callback
- * @deprecated Use the return value of registerBubbleCallback instead
- */
-export const unregisterBubbleCallback = (callback?: (text: string) => void) => {
-    if (callback) {
-        listeners.delete(callback);
-    } else {
-        listeners.clear();
-    }
-};
-
-/**
- * Add a speech bubble to the overlay
- */
 export const showSpeechBubble = (text: string) => {
-    listeners.forEach(callback => callback(text));
+  listeners.forEach((callback) => callback(text));
+};
+
+export const registerGuidedTargetCallback = (
+  callback: (target: AtomGuidedTarget | null) => void,
+) => {
+  guidedTargetListeners.add(callback);
+  callback(currentGuidedTarget);
+  return () => {
+    guidedTargetListeners.delete(callback);
+  };
+};
+
+export const setAtomGuidedTarget = (target: AtomGuidedTarget | null) => {
+  currentGuidedTarget = target;
+  guidedTargetListeners.forEach((callback) => callback(target));
+};
+
+export const registerAtomCommandCallbacks = (handlers: {
+  onReplay: () => void;
+  onExplainCurrent: () => void;
+}) => {
+  replayListeners.add(handlers.onReplay);
+  explainListeners.add(handlers.onExplainCurrent);
+  return () => {
+    replayListeners.delete(handlers.onReplay);
+    explainListeners.delete(handlers.onExplainCurrent);
+  };
+};
+
+export const requestAtomReplay = () => {
+  replayListeners.forEach((cb) => cb());
+};
+
+export const requestAtomExplainCurrent = () => {
+  explainListeners.forEach((cb) => cb());
 };

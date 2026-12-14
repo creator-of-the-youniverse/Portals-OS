@@ -3,6 +3,7 @@ import { Globe, Lock, ShieldCheck, Terminal, Cpu, ArrowUpRight } from 'lucide-re
 import { GenesisBadge, GenesisRegistryModal } from './genesis';
 import WeaverSandbox from './weaver/WeaverSandbox';
 import SovereignBridgeOrb, { type OwnerHomeverseInfo } from './SovereignBridgeOrb';
+import { setAtomGuidedTarget, setInteractiveTourBubble } from './speechBubbleUtils';
 
 interface PublicYouniverseProps {
   handle: string;
@@ -54,6 +55,46 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
   const genesisBadge = Array.isArray(profile?.badges)
     ? profile.badges.find((b: any) => b?.key === 'genesis_001')
     : null;
+
+  useEffect(() => {
+    if (!isAtomTourDemo) {
+      setAtomGuidedTarget(null);
+      setInteractiveTourBubble(null);
+      return;
+    }
+
+    setAtomGuidedTarget({
+      selector: '[data-atom-id="public-youniverse-bridge"]',
+      label: 'Sovereign Bridge Orb',
+    });
+
+    setInteractiveTourBubble({
+      id: 'PUBLIC_YOUNIVERSE_PREVIEW',
+      speaker: 'Atom · Back of House Preview',
+      text: `This is the Public Face of @${handle}.itsyouonline.com. When you own a Youniverse, use the Sovereign Bridge Orb in the corner to enter Back of House / Owner Face — where Weaver, Oracle, Nexus, NotNotes, and Younique Archives live.`,
+      nextLabel: 'Return to Portals Gateway ->',
+      actionHref: returnToGatewayUrl,
+      actionLabel: 'Return to Portals Gateway ->',
+      dataTestId: 'atom-tour-return-gateway',
+      highlightSelector: '[data-atom-id="public-youniverse-bridge"]',
+      kind: 'tour',
+      stepIndex: 0,
+      totalSteps: 1,
+      onNext: () => {
+        window.location.href = returnToGatewayUrl;
+      },
+      onSkip: () => {
+        setIsAtomTourDemo(false);
+        setAtomGuidedTarget(null);
+        setInteractiveTourBubble(null);
+      },
+    });
+
+    return () => {
+      setAtomGuidedTarget(null);
+      setInteractiveTourBubble(null);
+    };
+  }, [handle, isAtomTourDemo, returnToGatewayUrl]);
 
   useEffect(() => {
     async function fetchPublicData() {
@@ -200,8 +241,8 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
         </div>
       </header>
 
-      {/* Main Hero Section */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-6 py-16">
+      {/* Profile Section (nested inside App main landmark) */}
+      <div role="region" aria-label="Public Youniverse profile" className="flex-1 max-w-5xl w-full mx-auto px-6 py-16">
         <section className="text-center max-w-2xl mx-auto mb-16">
           <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-mono shadow-inner">
@@ -284,10 +325,10 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
             </div>
           )}
         </section>
-      </main>
+      </div>
 
       {/* Footer */}
-      <footer className="border-t border-zinc-900/80 py-6 text-center text-xs text-zinc-600 font-mono bg-zinc-950">
+      <footer className="border-t border-zinc-800/80 py-6 text-center text-xs text-zinc-400 font-mono bg-zinc-950">
         Powered by Portals OS • Secure Sovereign Architecture
       </footer>
 
@@ -296,46 +337,13 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
         onClose={() => setIsRegistryOpen(false)}
       />
 
-      <SovereignBridgeOrb
-        currentHandle={profile?.handle || handle}
-        ownerHomeverse={ownerHomeverse}
-        onOpenOwnerLogin={onOpenLoginModal}
-      />
-
-      {isAtomTourDemo && (
-        <div
-          data-testid="atom-youniverse-tour-banner"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] w-[92vw] max-w-lg rounded-2xl border border-cyan-400/35 bg-[#060913]/95 p-4 backdrop-blur-xl shadow-[0_16px_50px_rgba(0,0,0,0.85)]"
-        >
-          <div className="flex items-center justify-between gap-2 mb-1.5">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
-              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">
-                Atom · Back of House Preview
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsAtomTourDemo(false)}
-              className="text-[10px] font-mono uppercase tracking-wider text-white/45 hover:text-white transition-colors cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-          <p className="text-xs leading-relaxed text-white/85">
-            This is the Public Face of <span className="font-mono text-cyan-200">@{handle}.itsyouonline.com</span>. When you own a Youniverse, use the Sovereign Bridge Orb in the corner to enter Back of House / Owner Face — where Weaver, Oracle, Nexus, NotNotes, and Younique Archives live.
-          </p>
-          <div className="mt-3 flex items-center justify-end gap-2">
-            <a
-              href={returnToGatewayUrl}
-              data-testid="atom-tour-return-gateway"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider text-cyan-100 hover:bg-cyan-500/25 transition-colors"
-            >
-              Return to Portals Gateway -&gt;
-            </a>
-          </div>
-        </div>
-      )}
+      <div data-atom-id="public-youniverse-bridge">
+        <SovereignBridgeOrb
+          currentHandle={profile?.handle || handle}
+          ownerHomeverse={ownerHomeverse}
+          onOpenOwnerLogin={onOpenLoginModal}
+        />
+      </div>
     </div>
   );
 }

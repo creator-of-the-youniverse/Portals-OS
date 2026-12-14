@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useKernel } from "../store/kernel";
+import { useAccessibleDialog } from "../hooks/useAccessibleDialog";
 import { 
   ExternalLink, ShieldAlert, Target, Lightbulb, Zap, AlertCircle, 
   Info, Star, Rocket, Activity, Cpu, ArrowLeft, ArrowRight,
@@ -13,6 +14,15 @@ const Sidebar: React.FC = () => {
   const isSidebarOpen = useKernel((state) => state.isSidebarOpen);
   const selectedPwa = useKernel((state) => state.selectedPwa);
   const closeSidebar = useKernel((state) => state.closeSidebar);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useAccessibleDialog({
+    isOpen: isSidebarOpen,
+    containerRef: drawerRef,
+    initialFocusRef: closeButtonRef,
+    onClose: closeSidebar,
+  });
   const openWindow = useKernel((state) => state.openWindow);
   const favoriteNodes = useKernel((state) => state.favoriteNodes);
   const toggleFavoriteNode = useKernel((state) => state.toggleFavoriteNode);
@@ -47,6 +57,11 @@ const Sidebar: React.FC = () => {
     <AnimatePresence>
       {isSidebarOpen && (
         <motion.div
+          ref={drawerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedPwa ? "Forensic Dossier" : "Node Context Drawer"}
+          data-scrollable="true"
           initial={{ opacity: 0, x: -350 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -350 }}
@@ -63,19 +78,22 @@ const Sidebar: React.FC = () => {
               <h2 className="text-xl font-bold tracking-widest text-white/90 uppercase">
                 {selectedPwa ? "FORENSIC DOSSIER" : "AWAITING INPUT"}
               </h2>
-              <p className="text-xs text-white/50 font-mono tracking-widest mt-1">
+              <p className="text-xs text-slate-300 font-mono tracking-widest mt-1">
                 STATUS: SECURE CONTEXT
               </p>
             </div>
             <button
+              ref={closeButtonRef}
+              type="button"
               onClick={closeSidebar}
-              className="p-2 hover:bg-white/10 rounded-full transition-colors text-white/60 hover:text-white shrink-0"
+              aria-label="Close sidebar"
+              className="p-2.5 hover:bg-white/10 rounded-full transition-colors text-slate-200 hover:text-white shrink-0 cursor-pointer"
             >
               ✕
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto pr-2 -mr-2 relative">
+          <div data-scrollable="true" className="flex-1 overflow-y-auto pr-2 -mr-2 relative">
             {selectedPwa ? (
               <div className="flex flex-col gap-6 font-mono pb-6">
                 {/* Visual Node Card */}

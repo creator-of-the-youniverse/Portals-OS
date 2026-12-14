@@ -31,6 +31,8 @@ export const StarfieldContextMenu: React.FC<StarfieldContextMenuProps> = ({
   onClose,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
 
@@ -45,15 +47,47 @@ export const StarfieldContextMenu: React.FC<StarfieldContextMenuProps> = ({
   }, [x, y, expandedId, items.length]);
 
   useEffect(() => {
+    const focusTimer = window.setTimeout(() => {
+      const firstItem = menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+      firstItem?.focus();
+    }, 10);
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+
+      const menu = menuRef.current;
+      if (!menu) return;
+      const focusableItems = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+      if (focusableItems.length === 0) return;
+      const currentIdx = focusableItems.indexOf(document.activeElement as HTMLElement);
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % focusableItems.length;
+        focusableItems[nextIdx]?.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const prevIdx =
+          currentIdx <= 0 ? focusableItems.length - 1 : currentIdx - 1;
+        focusableItems[prevIdx]?.focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        focusableItems[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        focusableItems[focusableItems.length - 1]?.focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   return (
     <div
