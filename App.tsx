@@ -1781,6 +1781,7 @@ const App: React.FC = () => {
       />
       <FlowingLight
         isThinking={isClaimLoading}
+        particleCount={typeof window !== "undefined" && window.innerWidth < 768 ? 40 : 80}
       />
       <AtomAccessibilityControls />
       <Analytics />

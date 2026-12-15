@@ -8,7 +8,9 @@ import {
   computeSpeechBoxPlacement,
   computeEdgeMagnetPosition,
   computeGuidedTargetEdgePosition,
+  computeFloatingGravityInfluence,
   computeRectOverlapArea,
+  isPointInsideRect,
 } from "../lib/atomSpatialEngine.ts";
 import {
   resolveElementContext,
@@ -271,6 +273,9 @@ test("8. Regression guards: restored ATOM identity, dialog LIFO stack, landmark 
   assert.match(flowingSource, /min-w-\[32px\]/);
   assert.doesNotMatch(flowingSource, /ctx\.shadowBlur/);
   assert.doesNotMatch(flowingSource, /!el\.validity\.valid/);
+  assert.doesNotMatch(flowingSource, /pointerDotRef/);
+  assert.doesNotMatch(flowingSource, /if\s*\(effectiveReducedInitial\)/);
+  assert.match(flowingSource, /computeFloatingGravityInfluence/);
 
   const dialogHookSource = fs.readFileSync(
     path.join(rootDir, "hooks", "useAccessibleDialog.ts"),
@@ -332,4 +337,56 @@ test("8. Regression guards: restored ATOM identity, dialog LIFO stack, landmark 
     now: 1300,
   };
   assert.equal(ctrl.shouldSpeak(b).speak, true);
+});
+
+test("9. computeFloatingGravityInfluence applies subtle outer-edge pull without pinning or trapping", () => {
+  const viewport = { width: 1280, height: 720 };
+  const hoveredCard = { left: 420, top: 220, width: 320, height: 220 };
+  const baseFloatPos = { x: 180, y: 160 };
+  const cursorPos = { x: 460, y: 310 };
+
+  // Unhovered: unrestricted free-floating
+  const unhovered = computeFloatingGravityInfluence({
+    baseFloatPos,
+    hoveredRect: null,
+    cursorPos,
+    viewport,
+  });
+  assert.equal(unhovered.influenced, false);
+  assert.equal(unhovered.side, null);
+  assert.equal(unhovered.x, baseFloatPos.x);
+  assert.equal(unhovered.y, baseFloatPos.y);
+
+  // Hovered: pulls modestly toward nearest outer edge, never pins to 100%, never inside card
+  const edgeTarget = computeEdgeMagnetPosition({
+    containerRect: hoveredCard,
+    cursorPos,
+    viewport,
+    margin: 24,
+    viewportMargin: 24,
+  });
+  const hovered = computeFloatingGravityInfluence({
+    baseFloatPos,
+    hoveredRect: hoveredCard,
+    cursorPos,
+    viewport,
+    gravityStrength: 0.42,
+    edgeClearance: 24,
+    viewportMargin: 24,
+  });
+  assert.equal(hovered.influenced, true);
+  assert.ok(hovered.x > baseFloatPos.x && hovered.x < edgeTarget.x, "should pull partway toward outer edge without pinning");
+  assert.equal(isPointInsideRect({ x: hovered.x, y: hovered.y }, hoveredCard, 6), false);
+
+  // Leaving element restores unrestricted float immediately when strength returns to 0
+  const released = computeFloatingGravityInfluence({
+    baseFloatPos,
+    hoveredRect: hoveredCard,
+    cursorPos,
+    viewport,
+    gravityStrength: 0,
+  });
+  assert.equal(released.influenced, false);
+  assert.equal(released.x, baseFloatPos.x);
+  assert.equal(released.y, baseFloatPos.y);
 });

@@ -345,3 +345,77 @@ export function computeGuidedTargetEdgePosition(
 
   return best;
 }
+
+export interface FloatingGravityInput {
+  baseFloatPos: Point;
+  hoveredRect: Rect | null;
+  cursorPos: Point;
+  viewport: Size;
+  gravityStrength?: number;
+  edgeClearance?: number;
+  viewportMargin?: number;
+}
+
+export interface FloatingGravityResult {
+  x: number;
+  y: number;
+  influenced: boolean;
+  side: EdgeSide | null;
+}
+
+/**
+ * Applies a subtle contextual outer-edge gravitational pull while preserving
+ * organic floating coordinates and avoiding hard-pinning ATOM inside cards.
+ */
+export function computeFloatingGravityInfluence(
+  input: FloatingGravityInput,
+): FloatingGravityResult {
+  const {
+    baseFloatPos,
+    hoveredRect,
+    cursorPos,
+    viewport,
+    gravityStrength = 0.42,
+    edgeClearance = 22,
+    viewportMargin = 24,
+  } = input;
+
+  const maxX = Math.max(viewportMargin, viewport.width - viewportMargin);
+  const maxY = Math.max(viewportMargin, viewport.height - viewportMargin);
+  const clampedStrength = clampNumber(gravityStrength, 0, 0.85);
+
+  if (!hoveredRect || clampedStrength <= 0.01) {
+    return {
+      x: clampNumber(baseFloatPos.x, viewportMargin, maxX),
+      y: clampNumber(baseFloatPos.y, viewportMargin, maxY),
+      influenced: false,
+      side: null,
+    };
+  }
+
+  const edgePoint = computeEdgeMagnetPosition({
+    containerRect: hoveredRect,
+    cursorPos,
+    viewport,
+    margin: edgeClearance,
+    viewportMargin,
+  });
+
+  let x = baseFloatPos.x + (edgePoint.x - baseFloatPos.x) * clampedStrength;
+  let y = baseFloatPos.y + (edgePoint.y - baseFloatPos.y) * clampedStrength;
+
+  if (isPointInsideRect({ x, y }, hoveredRect, 6)) {
+    if (edgePoint.side === 'left' || edgePoint.side === 'right') {
+      x = edgePoint.x;
+    } else {
+      y = edgePoint.y;
+    }
+  }
+
+  return {
+    x: clampNumber(x, viewportMargin, maxX),
+    y: clampNumber(y, viewportMargin, maxY),
+    influenced: true,
+    side: edgePoint.side,
+  };
+}

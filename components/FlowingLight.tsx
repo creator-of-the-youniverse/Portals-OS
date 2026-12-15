@@ -12,7 +12,7 @@ import {
 } from './speechBubbleUtils';
 import {
   computeSpeechBoxPlacement,
-  computeEdgeMagnetPosition,
+  computeFloatingGravityInfluence,
   computeGuidedTargetEdgePosition,
   type Point,
   type Rect,
@@ -96,6 +96,15 @@ function findInteractiveTarget(target: EventTarget | null): HTMLElement | null {
     return null;
   }
   return match;
+}
+
+function findHoverGravityContainer(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element)) return null;
+  const dialog = target.closest('[role="dialog"]');
+  if (dialog instanceof HTMLElement) return dialog;
+  const card = target.closest('[data-atom-container], [data-testid="younique-stat-card"], form');
+  if (card instanceof HTMLElement) return card;
+  return findInteractiveTarget(target);
 }
 
 /** Outermost-first container resolution so nested forms keep ATOM outside dialogs. */
@@ -259,7 +268,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
   const embeddedContainerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const speechBoxRef = useRef<HTMLDivElement>(null);
-  const pointerDotRef = useRef<HTMLSpanElement>(null);
 
   const [prefs, setPrefs] = useState<AtomPreferences>(() => loadAtomPreferences());
   const prefsRef = useRef<AtomPreferences>(prefs);
@@ -279,6 +287,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
   const guidedTargetRef = useRef<AtomGuidedTarget | null>(null);
   const activeElementRef = useRef<HTMLElement | null>(null);
   const activeContainerRef = useRef<HTMLElement | null>(null);
+  const hoveredCardElRef = useRef<HTMLElement | null>(null);
   const commentaryCtrlRef = useRef(createAtomCommentaryController());
   const lastSpokenTextRef = useRef<{ speaker: string; text: string } | null>(null);
 
@@ -286,8 +295,10 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
   const cachedGuidedRectRef = useRef<Rect | null>(null);
   const cachedContainerRectRef = useRef<Rect | null>(null);
   const cachedActiveElRectRef = useRef<Rect | null>(null);
+  const cachedHoveredCardRectRef = useRef<Rect | null>(null);
   const cachedAtLineRectRef = useRef<Rect | null>(null);
   const cachedBoxSizeRef = useRef<{ width: number; height: number }>({ width: 310, height: 120 });
+  const hoverGravityAlphaRef = useRef<number>(0);
 
   const mouseRef = useRef<Point>(
     lockTarget
@@ -356,6 +367,11 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       ? null
       : containerRect;
 
+    const hoveredRect = elementToRect(hoveredCardElRef.current);
+    cachedHoveredCardRectRef.current = isFullscreenOrOffscreenRect(hoveredRect, viewport)
+      ? null
+      : hoveredRect;
+
     const atLineEl = document.querySelector('[data-testid="at-line-container"]');
     const atLineRect = elementToRect(atLineEl);
     cachedAtLineRectRef.current = isFullscreenOrOffscreenRect(atLineRect, viewport)
@@ -401,23 +417,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
 
     placementSideRef.current = placed.placement;
     boxEl.style.transform = `translate3d(${Math.round(placed.x)}px, ${Math.round(placed.y)}px, 0)`;
-
-    const dotEl = pointerDotRef.current;
-    if (dotEl) {
-      const dotX =
-        placed.placement === 'left'
-          ? boxW - 5
-          : placed.placement === 'right'
-            ? -5
-            : placed.pointerOffset.x - 5;
-      const dotY =
-        placed.placement === 'top'
-          ? boxH - 5
-          : placed.placement === 'bottom'
-            ? -5
-            : placed.pointerOffset.y - 5;
-      dotEl.style.transform = `translate3d(${Math.round(dotX)}px, ${Math.round(dotY)}px, 0)`;
-    }
   }, [computeObstacles]);
 
   // Sync ATOM preferences, OS reduced-motion, and AtomWelcome ceremony suppression
@@ -742,6 +741,14 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     };
 
     const onMouseOver = (event: MouseEvent) => {
+      const gravityTarget = findHoverGravityContainer(event.target);
+      hoveredCardElRef.current = gravityTarget;
+      if (gravityTarget) {
+        refreshCachedRects();
+      } else {
+        cachedHoveredCardRectRef.current = null;
+      }
+
       const target = findInteractiveTarget(event.target);
       if (!target) return;
       if (hoverTimer !== null) window.clearTimeout(hoverTimer);
@@ -752,6 +759,20 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     };
 
     const onMouseOut = (event: MouseEvent) => {
+      if (
+        hoveredCardElRef.current &&
+        (!(event.relatedTarget instanceof Node) ||
+          !hoveredCardElRef.current.contains(event.relatedTarget))
+      ) {
+        const nextHover = findHoverGravityContainer(event.relatedTarget);
+        hoveredCardElRef.current = nextHover;
+        if (nextHover) {
+          refreshCachedRects();
+        } else {
+          cachedHoveredCardRectRef.current = null;
+        }
+      }
+
       const target = findInteractiveTarget(event.target);
       if (!target) return;
       if (event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) {
@@ -928,8 +949,13 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     const initializeParticles = () => {
       particlesRef.current = [];
       for (let i = 0; i < particleCount; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spawnDist = 12 + Math.random() * 83;
         particlesRef.current.push(
-          createParticle(Math.random() * cssWidth, Math.random() * cssHeight),
+          createParticle(
+            lightRef.current.x + Math.cos(angle) * spawnDist,
+            lightRef.current.y + Math.sin(angle) * spawnDist,
+          ),
         );
       }
     };
@@ -964,6 +990,15 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       if (isEmbeddedVisual) return;
       mouseRef.current = { x: event.clientX, y: event.clientY };
       lastMouseMoveRef.current = Date.now();
+      const hoverTarget = findHoverGravityContainer(event.target);
+      if (hoverTarget !== hoveredCardElRef.current) {
+        hoveredCardElRef.current = hoverTarget;
+        if (hoverTarget) {
+          refreshCachedRects();
+        } else {
+          cachedHoveredCardRectRef.current = null;
+        }
+      }
     };
 
     window.addEventListener('resize', resize);
@@ -1035,6 +1070,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     const stepMotion = () => {
       const currentPrefs = prefsRef.current;
       const reducedMotion = getEffectiveReducedMotion(currentPrefs);
+      const paused = currentPrefs.movementPaused && !isEmbeddedVisual;
       const now = Date.now();
       const idleNow = !isEmbeddedVisual && now - lastMouseMoveRef.current > 3200;
 
@@ -1044,75 +1080,80 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       }
 
       const viewport = { width: cssWidth, height: cssHeight };
-      let destX = lightRef.current.x;
-      let destY = lightRef.current.y;
-      let lerpFactor = reducedMotion ? 0.28 : 0.025;
-
-      const containerRect = cachedContainerRectRef.current;
       const guidedRect = cachedGuidedRectRef.current;
-      const userFocusedInsideContainer = Boolean(
-        containerRect &&
-          activeElementRef.current &&
-          typeof document !== 'undefined' &&
-          document.activeElement &&
-          (document.activeElement === activeElementRef.current ||
-            activeContainerRef.current?.contains(document.activeElement)),
+      const hoverActive = Boolean(
+        !isEmbeddedVisual &&
+          cachedHoveredCardRectRef.current &&
+          hoveredCardElRef.current &&
+          document.contains(hoveredCardElRef.current),
       );
 
-      if (!currentPrefs.movementPaused || isEmbeddedVisual) {
+      if (hoverActive) {
+        hoverGravityAlphaRef.current = Math.min(1, hoverGravityAlphaRef.current + 0.08);
+      } else {
+        hoverGravityAlphaRef.current = Math.max(0, hoverGravityAlphaRef.current - 0.06);
+      }
+
+      if (!paused) {
+        let destX = lightRef.current.x;
+        let destY = lightRef.current.y;
+        let lerpFactor = reducedMotion ? 0.04 : 0.025;
+
         if (lockTargetRef.current) {
           destX = lockTargetRef.current.x;
           destY = lockTargetRef.current.y;
-          lerpFactor = reducedMotion ? 0.35 : 0.04;
-        } else if (userFocusedInsideContainer && containerRect) {
-          const edgePos = computeEdgeMagnetPosition({
-            containerRect,
-            cursorPos: mouseRef.current,
-            viewport,
-            margin: 26,
-            viewportMargin: 28,
-          });
-          destX = edgePos.x;
-          destY = edgePos.y;
-          lerpFactor = reducedMotion ? 0.3 : 0.055;
+          lerpFactor = reducedMotion ? 0.08 : 0.04;
         } else if (guidedRect && !guidedTargetRef.current?.paused) {
           const guidedEdge = computeGuidedTargetEdgePosition({
             targetRect: guidedRect,
             viewport,
-            margin: 26,
+            margin: 28,
             viewportMargin: 32,
           });
-          destX = guidedEdge.x;
-          destY = guidedEdge.y;
-          lerpFactor = reducedMotion ? 0.35 : 0.045;
-        } else if (containerRect) {
-          const edgePos = computeEdgeMagnetPosition({
-            containerRect,
+          const orbitScale = reducedMotion ? 3 : 10;
+          destX = guidedEdge.x + Math.cos(now * 0.0014) * orbitScale;
+          destY = guidedEdge.y + Math.sin(now * 0.0011) * orbitScale;
+          lerpFactor = reducedMotion ? 0.06 : 0.038;
+        } else if (idleNow || isEmbeddedVisual) {
+          const angle = (now * 0.00028) % (Math.PI * 2);
+          const radius = reducedMotion ? 16 : Math.min(130, Math.min(cssWidth, cssHeight) * 0.16);
+          destX = cssWidth / 2 + Math.cos(angle) * radius;
+          destY = cssHeight * 0.4 + Math.sin(angle * 0.7) * (radius * 0.55);
+          lerpFactor = reducedMotion ? 0.025 : 0.018;
+        } else {
+          const waveX = reducedMotion ? 0 : Math.cos(now * 0.0013) * 14;
+          const waveY = reducedMotion ? 0 : Math.sin(now * 0.001) * 10;
+          destX = mouseRef.current.x + 22 + waveX;
+          destY = mouseRef.current.y - 22 + waveY;
+          lerpFactor = reducedMotion ? 0.05 : 0.025;
+        }
+
+        if (!lockTargetRef.current && !(guidedRect && !guidedTargetRef.current?.paused)) {
+          const activeHoverRect =
+            hoverGravityAlphaRef.current > 0.01 ? cachedHoveredCardRectRef.current : null;
+          const gravityPos = computeFloatingGravityInfluence({
+            baseFloatPos: { x: destX, y: destY },
+            hoveredRect: activeHoverRect,
             cursorPos: mouseRef.current,
             viewport,
-            margin: 26,
-            viewportMargin: 28,
+            gravityStrength: (reducedMotion ? 0.28 : 0.42) * hoverGravityAlphaRef.current,
+            edgeClearance: 24,
+            viewportMargin: 24,
           });
-          destX = edgePos.x;
-          destY = edgePos.y;
-          lerpFactor = reducedMotion ? 0.3 : 0.05;
-        } else if (idleNow && !reducedMotion) {
-          const angle = (now * 0.00025) % (Math.PI * 2);
-          const radius = Math.min(120, Math.min(cssWidth, cssHeight) * 0.14);
-          destX = cssWidth / 2 + Math.cos(angle) * radius;
-          destY = cssHeight * 0.38 + Math.sin(angle * 0.7) * (radius * 0.5);
-          lerpFactor = 0.018;
-        } else {
-          destX = Math.max(24, Math.min(cssWidth - 24, mouseRef.current.x + 24));
-          destY = Math.max(24, Math.min(cssHeight - 24, mouseRef.current.y - 24));
-          lerpFactor = reducedMotion ? 0.3 : 0.025;
+          destX = gravityPos.x;
+          destY = gravityPos.y;
         }
+
+        const maxX = Math.max(24, cssWidth - 24);
+        const maxY = Math.max(24, cssHeight - 24);
+        destX = Math.max(24, Math.min(maxX, destX));
+        destY = Math.max(24, Math.min(maxY, destY));
 
         lightRef.current.x += (destX - lightRef.current.x) * lerpFactor;
         lightRef.current.y += (destY - lightRef.current.y) * lerpFactor;
-      }
 
-      if (!reducedMotion && !currentPrefs.movementPaused) {
+        const force = reducedMotion ? 0.006 : 0.02;
+        const damping = reducedMotion ? 0.94 : 0.98;
         const particles = particlesRef.current;
         for (let i = 0; i < particles.length; i++) {
           const p = particles[i];
@@ -1120,23 +1161,24 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
           const dy = lightRef.current.y - p.y;
           const dist = Math.hypot(dx, dy);
           if (dist > 0.001) {
-            p.vx += (dx / dist) * 0.02;
-            p.vy += (dy / dist) * 0.02;
+            p.vx += (dx / dist) * force;
+            p.vy += (dy / dist) * force;
           }
-          p.vx *= 0.98;
-          p.vy *= 0.98;
+          p.vx *= damping;
+          p.vy *= damping;
           p.x += p.vx;
           p.y += p.vy;
           p.life--;
 
-          if (p.life <= 0 || dist > 200) {
+          if (p.life <= 0 || dist > 165) {
             const angle = Math.random() * Math.PI * 2;
-            const spawnDist = 100 + Math.random() * 50;
+            const spawnDist = 55 + Math.random() * 50;
             p.x = lightRef.current.x + Math.cos(angle) * spawnDist;
             p.y = lightRef.current.y + Math.sin(angle) * spawnDist;
             p.life = p.maxLife;
-            p.vx = (Math.random() - 0.5) * 2;
-            p.vy = (Math.random() - 0.5) * 2;
+            const respawnSpeed = reducedMotion ? 0.6 : 1.8;
+            p.vx = (Math.random() - 0.5) * respawnSpeed;
+            p.vy = (Math.random() - 0.5) * respawnSpeed;
           }
         }
       }
@@ -1147,19 +1189,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         updateSpeechBoxTransform();
       }
     };
-
-    const effectiveReducedInitial = getEffectiveReducedMotion(prefsRef.current);
-    if (effectiveReducedInitial) {
-      stepMotion();
-      return () => {
-        drawFrameRef.current = null;
-        window.removeEventListener('resize', resize);
-        if (!isEmbeddedVisual) {
-          window.removeEventListener('mousemove', onPointerMove);
-          window.removeEventListener('pointermove', onPointerMove);
-        }
-      };
-    }
 
     const animate = () => {
       stepMotion();
@@ -1243,12 +1272,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
           className="fixed top-0 left-0 z-[9992] pointer-events-none w-[min(320px,calc(100vw-24px))]"
         >
           <div className="atom-speech-surface relative rounded-2xl p-3.5 text-left">
-            <span
-              ref={pointerDotRef}
-              aria-hidden="true"
-              className="absolute top-0 left-0 h-2.5 w-2.5 rounded-full bg-cyan-300 shadow-[0_0_10px_rgba(103,232,249,0.9)]"
-            />
-
             {tourBubble ? (
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1.5">
