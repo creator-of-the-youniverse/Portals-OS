@@ -1,4 +1,5 @@
 import React from 'react';
+import { loadAtomPreferences } from '../lib/atomPreferences';
 
 /**
  * VoiceAssistant - Text-only assistant component
@@ -12,6 +13,7 @@ const VoiceAssistant: React.FC = () => {
  * Speak function for text-to-speech functionality
  */
 export const speak = (text: string): void => {
+    if (loadAtomPreferences().voiceMuted) return;
     if ('speechSynthesis' in window) {
         // Cancel any ongoing speech
         window.speechSynthesis.cancel();

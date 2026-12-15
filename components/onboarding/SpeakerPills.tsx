@@ -35,6 +35,7 @@ const SPEAKER_CONFIG: Record<DialogueSender, {
       <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center -ml-1 -mt-1 pointer-events-none relative bg-black">
         <div className="absolute inset-[-100%]">
           <FlowingLight
+            visualOnly={true}
             lightIntensity={1.5}
             fogDensity={0.5}
             particleCount={40}

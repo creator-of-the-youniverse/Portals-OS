@@ -301,7 +301,7 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
 
   return (
     <PortalBackdrop>
-      <div className="w-full h-full overflow-y-auto overflow-x-hidden overscroll-y-contain z-20 relative">
+      <div data-scrollable="true" className="w-full h-full overflow-y-auto overflow-x-hidden overscroll-y-contain z-20 relative">
         {/* Soft atmospheric edge vignette preserving the luminous center portal */}
         <div
           aria-hidden="true"
@@ -435,6 +435,7 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
                     initial={{ opacity: 0, y: 14 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4, delay: 0.05 * index }}
+                    data-atom-container="true"
                     onClick={() => {
                       if (!hasExistingFoundingMembership) {
                         setSelectedTier(tier.key);
@@ -577,28 +578,28 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
             <section className="w-full grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
               <div className="p-4 sm:p-5 rounded-xl bg-[#05070e]/84 border border-white/12 backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.75)]">
                 <div className="w-8 h-px bg-amber-300/55 mb-2.5" />
-                <h4 className="font-semibold text-white/95 tracking-wide mb-1.5">
+                <h3 className="font-semibold text-white/95 tracking-wide mb-1.5">
                   Not An Investment
-                </h4>
-                <p className="text-white/75 leading-relaxed">
+                </h3>
+                <p className="text-white/80 leading-relaxed">
                   Each Founding tier is a one-time membership purchase for software and identity recognition. It conveys no equity, ownership interest, dividends, or financial return. Active privileges remain subject to published dispute and refund terms.
                 </p>
               </div>
               <div className="p-4 sm:p-5 rounded-xl bg-[#05070e]/84 border border-white/12 backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.75)]">
                 <div className="w-8 h-px bg-sky-300/55 mb-2.5" />
-                <h4 className="font-semibold text-white/95 tracking-wide mb-1.5">
+                <h3 className="font-semibold text-white/95 tracking-wide mb-1.5">
                   Server-Verified Checkout
-                </h4>
-                <p className="text-white/75 leading-relaxed">
+                </h3>
+                <p className="text-white/80 leading-relaxed">
                   Only verified, live capabilities are included. Each membership tier is durably recorded in your server-verified account entitlements and checkout status.
                 </p>
               </div>
               <div className="p-4 sm:p-5 rounded-xl bg-[#05070e]/84 border border-white/12 backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.75)]">
                 <div className="w-8 h-px bg-fuchsia-300/55 mb-2.5" />
-                <h4 className="font-semibold text-white/95 tracking-wide mb-1.5">
+                <h3 className="font-semibold text-white/95 tracking-wide mb-1.5">
                   Free Homeverse & Genesis 001
-                </h4>
-                <p className="text-white/75 leading-relaxed">
+                </h3>
+                <p className="text-white/80 leading-relaxed">
                   Your Free Homeverse / Citizen identity requires no purchase. Genesis 001 remains non-purchasable, non-transferable, and separate from paid Founding tiers.
                 </p>
               </div>

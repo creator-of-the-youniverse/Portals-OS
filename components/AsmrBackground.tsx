@@ -213,7 +213,11 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
                 console.log('🎉 INTERCEPTOR UNLOCKED: All particles captured!');
             }
 
-            animationFrameId = requestAnimationFrame(render);
+            if (!isReducedMotion) {
+                animationFrameId = requestAnimationFrame(render);
+            } else {
+                animationFrameId = 0;
+            }
         };
 
         const handleMouseMove = (e: MouseEvent) => {
@@ -228,11 +232,27 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
             }
         };
 
+        const syncReducedState = (nextVal: boolean) => {
+            const changed = nextVal !== isReducedMotion;
+            isReducedMotion = nextVal;
+            if (changed) {
+                if (!isReducedMotion && animationFrameId === 0) {
+                    render();
+                } else if (isReducedMotion) {
+                    if (animationFrameId) {
+                        cancelAnimationFrame(animationFrameId);
+                        animationFrameId = 0;
+                    }
+                    render();
+                }
+            }
+        };
+
         const updateReducedMotion = () => {
-            isReducedMotion = loadAtomPreferences().reducedMotion || detectSystemReducedMotion();
+            syncReducedState(loadAtomPreferences().reducedMotion || detectSystemReducedMotion());
         };
         const unsubPrefs = subscribeAtomPreferences((next) => {
-            isReducedMotion = next.reducedMotion || detectSystemReducedMotion();
+            syncReducedState(next.reducedMotion || detectSystemReducedMotion());
         });
         const mediaQuery =
             typeof window.matchMedia === 'function'
@@ -241,8 +261,8 @@ export const AsmrBackground: React.FC<AsmrBackgroundProps> = ({ onParticleAchiev
         mediaQuery?.addEventListener?.('change', updateReducedMotion);
 
         window.addEventListener('resize', init);
-        window.addEventListener('mousemove', handleMouseMove);
-        window.addEventListener('touchmove', handleTouchMove);
+        window.addEventListener('mousemove', handleMouseMove, { passive: true });
+        window.addEventListener('touchmove', handleTouchMove, { passive: true });
 
         init();
         render();

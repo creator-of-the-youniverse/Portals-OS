@@ -21,9 +21,9 @@ export interface ElementProbeInput {
   role?: string | null;
   ariaLabel?: string | null;
   ariaDescription?: string | null;
-  textContent?: string | null;
   title?: string | null;
   placeholder?: string | null;
+  textContent?: string | null;
   disabled?: boolean;
   required?: boolean;
   invalid?: boolean;
@@ -69,23 +69,6 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
     workflow: 'Youniverse Claim or Owner Sign-In',
     dependencies: 'Requires a valid handle in the @-line input.',
   },
-  'gateway-login-trigger': {
-    id: 'gateway-login-trigger',
-    type: 'action-control',
-    name: 'Owner Gateway Portal',
-    purpose: 'Opens Owner Sign-In using your handle, password, passkey, or recovery token.',
-    actions: ['Click or long-press portal icon to open Owner Sign-In'],
-    workflow: 'Owner Authentication',
-    permissions: 'Requires an existing claimed Youniverse identity.',
-  },
-  'gateway-scroll-explore': {
-    id: 'gateway-scroll-explore',
-    type: 'navigation-button',
-    name: 'Explore Starfield Control',
-    purpose: 'Scrolls smoothly into the shared Youniverse Starfield below the Gateway.',
-    actions: ['Activate to descend from the Gateway to the live Starfield'],
-    workflow: 'Gateway-to-Starfield navigation',
-  },
   'gateway-founding-link': {
     id: 'gateway-founding-link',
     type: 'navigation-link',
@@ -101,19 +84,6 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
     purpose: 'Opens the ItsYouOnline community Discord in a new tab.',
     actions: ['Follow link to join community conversations'],
     workflow: 'External Community Link',
-  },
-  'starfield-canvas': {
-    id: 'starfield-canvas',
-    type: 'interactive-canvas',
-    name: 'Youniverse Starfield',
-    purpose: 'Visualizes claimed Youniverses and constellations in shared orbit.',
-    actions: [
-      'Click a star to select it',
-      'Right-click or long-press to inspect its Younique card and actions',
-      'Drag stars inside owned constellations to reshape them',
-    ],
-    workflow: 'Starfield Exploration & Constellation Shaping',
-    helpContent: 'Use the Starfield Explorer list button for full keyboard navigation.',
   },
   'starfield-explorer-btn': {
     id: 'starfield-explorer-btn',
@@ -141,7 +111,7 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
     type: 'floating-window',
     name: 'Multiverse Observatory Window',
     purpose: 'Embeds the live ItsYouOnline Multiverse Observatory over the Starfield.',
-    actions: ['Drag titlebar to move', 'Minimize, maximize, or close without losing camera position'],
+    actions: ['Drag titlebar or use move controls', 'Minimize, maximize, or close without losing camera position'],
     workflow: 'Multiverse Observatory View',
   },
   'constellation-manager': {
@@ -156,9 +126,9 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
   'public-youniverse-bridge': {
     id: 'public-youniverse-bridge',
     type: 'navigation-control',
-    name: 'Sovereign Bridge',
+    name: 'Sovereign Bridge Orb',
     purpose: 'Connects the public face of a Youniverse to Back of House / Owner OS tools.',
-    actions: ['Inspect Back of House entry', 'Return to the Portals Gateway'],
+    actions: ['Inspect Back of House entry', 'Enter Owner OS for your Homeverse'],
     workflow: 'Public-to-Owner Youniverse Transition',
     permissions: 'Back of House OS opens only for verified Youniverse owners.',
   },
@@ -169,7 +139,7 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
     purpose: 'Authenticates an owner with password, passkey, or recovery flow.',
     actions: ['Switch authentication method', 'Enter credentials', 'Press Escape to close'],
     workflow: 'Owner Authentication',
-    validationRules: 'Valid handle and matching credential required.',
+    validationRules: 'Valid email and matching credential required.',
   },
   'atom-accessibility-trigger': {
     id: 'atom-accessibility-trigger',
@@ -189,7 +159,7 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
   },
 };
 
-function normalizeText(value: string | null | undefined, maxLen = 100): string {
+function normalizeText(value: string | null | undefined, maxLen = 110): string {
   if (!value) return '';
   const cleaned = value.replace(/\s+/g, ' ').trim();
   if (cleaned.length <= maxLen) return cleaned;
@@ -200,7 +170,7 @@ export function resolveElementContext(probe: ElementProbeInput): AtomElementCont
   const atomId = normalizeText(probe.atomId, 80);
   const registryEntry = atomId ? ATOM_METADATA_REGISTRY[atomId] : undefined;
   const errorState = probe.invalid
-    ? normalizeText(probe.errorMessage, 140) || registryEntry?.validationRules || 'This field needs attention.'
+    ? normalizeText(probe.errorMessage, 140) || registryEntry?.validationRules || 'Validation error reported on this control.'
     : normalizeText(probe.errorMessage, 140) || null;
   const disabledState = Boolean(probe.disabled);
   const loadingState = Boolean(probe.busy);

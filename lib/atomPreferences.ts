@@ -84,13 +84,22 @@ export function loadAtomPreferences(storage?: StorageLike | null): AtomPreferenc
       return { ...DEFAULT_ATOM_PREFERENCES, reducedMotion: sysReduced };
     }
     const parsed = sanitizeAtomPreferences(JSON.parse(saved));
+    // Preserve explicit user preference when saved, while respecting OS preference by default
+    const hasExplicitReduced = Object.prototype.hasOwnProperty.call(
+      JSON.parse(saved) as object,
+      'reducedMotion',
+    );
     return {
       ...parsed,
-      reducedMotion: parsed.reducedMotion || sysReduced,
+      reducedMotion: hasExplicitReduced ? parsed.reducedMotion : sysReduced,
     };
   } catch {
     return { ...DEFAULT_ATOM_PREFERENCES, reducedMotion: sysReduced };
   }
+}
+
+export function getEffectiveReducedMotion(prefs: AtomPreferences): boolean {
+  return prefs.reducedMotion || detectSystemReducedMotion();
 }
 
 export function saveAtomPreferences(

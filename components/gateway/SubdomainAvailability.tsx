@@ -93,6 +93,7 @@ const SubdomainAvailability: React.FC<SubdomainAvailabilityProps> = ({ rawInput 
   const config = configs[status];
 
   return (
+    <div role="status" aria-live="polite" aria-atomic="true">
     <AnimatePresence mode="wait">
       <motion.div
         key={status}
@@ -113,6 +114,7 @@ const SubdomainAvailability: React.FC<SubdomainAvailabilityProps> = ({ rawInput 
         )}
       </motion.div>
     </AnimatePresence>
+    </div>
   );
 };
 

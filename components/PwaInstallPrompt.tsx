@@ -129,7 +129,11 @@ export const PwaInstallPrompt: React.FC = () => {
         transition={{ duration: 0.4, ease: 'easeOut' }}
         className="fixed bottom-6 left-1/2 -translate-x-1/2 z-5000 w-[94vw] max-w-md"
       >
-        <div className="relative overflow-hidden rounded-2xl border border-cyan-500/30 bg-[#090a14]/90 p-4 shadow-[0_10px_40px_rgba(0,255,255,0.18)] backdrop-blur-xl">
+        <aside
+          aria-label="Install application"
+          data-atom-container="true"
+          className="relative overflow-hidden rounded-2xl border border-cyan-500/30 bg-[#090a14]/90 p-4 shadow-[0_10px_40px_rgba(0,255,255,0.18)] backdrop-blur-xl"
+        >
           {/* Subtle cosmic accent line */}
           <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400 to-purple-500" />
 
@@ -159,9 +163,10 @@ export const PwaInstallPrompt: React.FC = () => {
             </div>
 
             <button
+              type="button"
               onClick={handleDismiss}
-              className="text-white/40 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
-              aria-label="Close"
+              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center text-slate-300 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+              aria-label="Close install prompt"
             >
               <X className="h-4 w-4" />
             </button>
@@ -204,15 +209,15 @@ export const PwaInstallPrompt: React.FC = () => {
           )}
 
           {/* Micro Trust Indicators */}
-          <div className="mt-2.5 flex items-center justify-between text-[10px] text-white/40 pt-2 border-t border-white/5">
+          <div className="mt-2.5 flex items-center justify-between text-[10px] text-slate-300 pt-2 border-t border-white/10">
             <span className="flex items-center gap-1">
-              <ShieldCheck className="h-3 w-3 text-cyan-400/80" /> 100% Sovereign & Local
+              <ShieldCheck className="h-3 w-3 text-cyan-300" aria-hidden="true" /> 100% Sovereign &amp; Local
             </span>
             <span className="flex items-center gap-1">
-              <Sparkles className="h-3 w-3 text-purple-400/80" /> Money While You Sleep
+              <Sparkles className="h-3 w-3 text-purple-300" aria-hidden="true" /> Money While You Sleep
             </span>
           </div>
-        </div>
+        </aside>
       </motion.div>
     </AnimatePresence>
   );

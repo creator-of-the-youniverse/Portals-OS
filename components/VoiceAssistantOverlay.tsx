@@ -449,25 +449,29 @@ const VoiceAssistantOverlay: React.FC<VoiceAssistantOverlayProps> = ({ embedded 
             <Sparkles className="w-4 h-4 text-purple-400" />
             <span className="text-white font-semibold text-sm">Oracle Core Nexus</span>
           </div>
-          <div className="flex items-center gap-1 rounded-lg bg-zinc-900/90 border border-zinc-800 p-0.5 text-[11px] font-mono">
+          <div role="tablist" aria-label="Oracle modes" className="flex items-center gap-1 rounded-lg bg-zinc-900/90 border border-zinc-800 p-0.5 text-[11px] font-mono">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === "diagnose"}
               onClick={() => setActiveTab("diagnose")}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
+              className={`px-2.5 py-1 min-h-[32px] rounded-md transition-colors cursor-pointer ${
                 activeTab === "diagnose"
-                  ? "bg-purple-600/30 text-purple-200 border border-purple-500/40"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "bg-purple-600/35 text-purple-100 border border-purple-400/50"
+                  : "text-zinc-300 hover:text-white"
               }`}
             >
               Diagnostic Pipeline
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === "chat"}
               onClick={() => setActiveTab("chat")}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
+              className={`px-2.5 py-1 min-h-[32px] rounded-md transition-colors cursor-pointer ${
                 activeTab === "chat"
-                  ? "bg-purple-600/30 text-purple-200 border border-purple-500/40"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "bg-purple-600/35 text-purple-100 border border-purple-400/50"
+                  : "text-zinc-300 hover:text-white"
               }`}
             >
               Oracle Chat
@@ -477,7 +481,7 @@ const VoiceAssistantOverlay: React.FC<VoiceAssistantOverlayProps> = ({ embedded 
 
         {/* Main Content Area */}
         {activeTab === "diagnose" ? (
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div data-scrollable="true" className="flex-1 overflow-y-auto p-4 space-y-4">
             {diagnosisError && (
               <div className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-mono text-rose-200">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -728,7 +732,7 @@ const VoiceAssistantOverlay: React.FC<VoiceAssistantOverlayProps> = ({ embedded 
             )}
           </div>
         ) : (
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div data-scrollable="true" className="flex-1 overflow-y-auto p-4 space-y-4">
             {messages.length === 0 && isGreeting && (
               <div className="flex justify-start">
                 <div className="bg-purple-900/30 border border-purple-500/20 rounded-2xl rounded-bl-sm px-4 py-3 max-w-[85%]">
@@ -764,6 +768,7 @@ const VoiceAssistantOverlay: React.FC<VoiceAssistantOverlayProps> = ({ embedded 
         <div className="p-3.5 border-t border-purple-500/20 bg-zinc-950/90">
           <div className="flex items-end gap-2">
             <textarea
+              aria-label={activeTab === "diagnose" ? "Describe your problem for Oracle diagnosis" : "Message Oracle"}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -806,11 +811,12 @@ const VoiceAssistantOverlay: React.FC<VoiceAssistantOverlayProps> = ({ embedded 
             ) : (
               <button
                 type="button"
+                aria-label="Send message to Oracle"
                 onClick={handleSend}
                 disabled={!input.trim() || isProcessing}
-                className="p-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white transition-colors shrink-0"
+                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center p-2.5 rounded-lg bg-purple-700 hover:bg-purple-600 disabled:opacity-45 text-white transition-colors shrink-0 cursor-pointer"
               >
-                <Send size={16} className={isProcessing ? "animate-pulse" : ""} />
+                <Send size={16} aria-hidden="true" className={isProcessing ? "animate-pulse" : ""} />
               </button>
             )}
           </div>
@@ -820,8 +826,10 @@ const VoiceAssistantOverlay: React.FC<VoiceAssistantOverlayProps> = ({ embedded 
   }
 
   return (
-    <div className="oracle-nexus-container z-10000">
+    <div className="oracle-nexus-container z-[9980]">
       <button
+        type="button"
+        aria-label="Open Oracle Core Nexus"
         onClick={() => openWindow("oracle" as AppId)}
         className={`
           fixed -bottom-10 -right-10 pointer-events-auto flex flex-col items-center justify-center 

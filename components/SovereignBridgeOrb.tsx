@@ -246,6 +246,7 @@ export const SovereignBridgeOrb: React.FC<SovereignBridgeOrbProps> = ({
     >
       <button
         type="button"
+        data-atom-id="public-youniverse-bridge"
         onPointerDown={handleDragPointerDown}
         onPointerMove={handleDragPointerMove}
         onPointerUp={handleDragPointerEnd}

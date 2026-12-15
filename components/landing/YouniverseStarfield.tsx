@@ -303,6 +303,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       starOverrides: Record<string, StarOverrideRecord>;
     }>;
   } | null>(null);
+  const [nudgeStarHandle, setNudgeStarHandle] = useState<string>("");
   const shapingIdRef = useRef<string | null>(null);
   shapingIdRef.current = shapingState?.constellationId ?? null;
 
@@ -551,16 +552,13 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         bodiesRef.current.set(h, stepped);
       });
 
-      // Keep hover card anchored gently while hovered
+      // Keep hover card anchored without queueing redundant React updates on tiny rAF jitter
       if (hoverHandleRef.current && !drag) {
         const hoveredBody = bodiesRef.current.get(hoverHandleRef.current);
         const hoveredDto = starMapRef.current.get(hoverHandleRef.current);
         if (hoveredBody && hoveredDto) {
           setHoveredStarInfo((prev) => {
-            if (!prev || prev.star.handle.toLowerCase() !== hoverHandleRef.current) {
-              return { star: hoveredDto, x: hoveredBody.x, y: hoveredBody.y };
-            }
-            if (Math.hypot(prev.x - hoveredBody.x, prev.y - hoveredBody.y) < 0.75) {
+            if (prev && prev.star.handle.toLowerCase() === hoverHandleRef.current) {
               return prev;
             }
             return { star: hoveredDto, x: hoveredBody.x, y: hoveredBody.y };
@@ -663,12 +661,13 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
         const isPending = dto.status === "pending";
         const isHovered = hoverHandleRef.current === h || drag?.hoverTargetHandle === h;
 
-        const twinkle =
-          0.66 + 0.34 * Math.sin(tSec * (isPending ? 2.8 : 1.7) + body.phase);
+        const twinkle = reducedMotionRef.current
+          ? 1
+          : 0.66 + 0.34 * Math.sin(tSec * (isPending ? 2.8 : 1.7) + body.phase);
 
-        // Birth shimmer ring for recently claimed stars (first 2.4s)
+        // Birth shimmer ring for recently claimed stars (suppressed under reduced motion)
         const birthAt = birthTimestampsRef.current.get(h);
-        if (birthAt !== undefined) {
+        if (!reducedMotionRef.current && birthAt !== undefined) {
           const ageMs = nowMs - birthAt;
           if (ageMs >= 0 && ageMs < 2400) {
             const p = ageMs / 2400;
@@ -730,7 +729,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
 
         // Delicate 4-point flare on the Homeverse star
         if (isHomeverse) {
-          const flareLen = 9 + Math.sin(tSec * 2.1 + body.phase) * 1.5;
+          const flareLen = reducedMotionRef.current
+            ? 9
+            : 9 + Math.sin(tSec * 2.1 + body.phase) * 1.5;
           ctx.strokeStyle = `rgba(186, 230, 253, ${0.7 * twinkle})`;
           ctx.lineWidth = 0.9;
           ctx.beginPath();
@@ -1519,7 +1520,6 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
     <div data-starfield-gesture="true" className="contents select-none">
       <canvas
         ref={canvasRef}
-        data-atom-id="starfield-canvas"
         data-starfield-canvas="true"
         data-starfield-gesture="true"
         aria-label="Youniverse Starfield sky canvas"
@@ -1543,7 +1543,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           onClick={() => setExplorerOpen(true)}
           aria-expanded={explorerOpen}
           aria-controls="starfield-explorer-dialog"
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/85 px-3 py-1.5 font-mono text-[11px] text-slate-100 hover:border-cyan-300/60 hover:bg-slate-900 transition-colors shadow-[0_6px_24px_rgba(0,0,0,0.6)] backdrop-blur-md cursor-pointer"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/90 px-3.5 py-1.5 font-mono text-xs text-slate-100 hover:border-cyan-300/60 hover:bg-slate-900 transition-colors shadow-[0_6px_24px_rgba(0,0,0,0.6)] backdrop-blur-md cursor-pointer"
         >
           <List className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
           <span>Stars ({stars.length})</span>
@@ -1553,8 +1553,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       {/* Owner Starfield Toolbar */}
       {isSignedIn && (
         <div
+          data-atom-container="true"
           data-testid="starfield-owner-toolbar"
-          className="fixed top-3 left-3 z-30 pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 text-[11px] font-mono text-white/85 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,0.6)]"
+          className="fixed top-3 left-3 z-30 pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border border-white/15 bg-black/80 px-2.5 py-1 text-[11px] font-mono text-slate-100 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,0.6)]"
         >
           <button
             type="button"
@@ -1567,9 +1568,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
                 starHandle: null,
               })
             }
-            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-cyan-200 hover:bg-white/10 transition-colors cursor-pointer"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded-full px-2.5 py-1 text-cyan-200 hover:bg-white/10 transition-colors cursor-pointer"
           >
-            <Sparkles className="h-3 w-3" />
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
             <span>Constellations</span>
           </button>
 
@@ -1594,9 +1595,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
             type="button"
             data-testid="open-observatory-toolbar-btn"
             onClick={() => setObservatoryState({ open: true, starHandle: null })}
-            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sky-200 hover:bg-white/10 transition-colors cursor-pointer"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded-full px-2.5 py-1 text-sky-200 hover:bg-white/10 transition-colors cursor-pointer"
           >
-            <Telescope className="h-3 w-3" />
+            <Telescope className="h-3 w-3" aria-hidden="true" />
             <span className="hidden sm:inline">Observatory</span>
           </button>
         </div>
@@ -1612,8 +1613,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
           <span>{persistError}</span>
           <button
             type="button"
+            aria-label="Dismiss error"
             onClick={() => setPersistError(null)}
-            className="text-rose-200/70 hover:text-white cursor-pointer"
+            className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-rose-200 hover:text-white cursor-pointer"
           >
             ✕
           </button>
@@ -1623,6 +1625,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
       {/* Live Constellation Shaping Bar */}
       {shapingState && activeShapingConstellation && (
         <div
+          data-atom-container="true"
           data-testid="constellation-shaper-bar"
           className="fixed bottom-14 sm:bottom-16 left-1/2 -translate-x-1/2 z-40 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/40 bg-[#060a15]/95 px-3 py-2 text-xs font-mono text-white shadow-[0_14px_45px_rgba(0,0,0,0.85)] backdrop-blur-xl max-w-[95vw]"
         >
@@ -1675,6 +1678,92 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
               {mode}
             </button>
           ))}
+          {activeShapingConstellation.starHandles.length > 0 && (
+            <div className="flex items-center gap-1 border-l border-white/15 pl-1.5">
+              <select
+                aria-label="Select star to nudge with keyboard"
+                value={
+                  nudgeStarHandle && activeShapingConstellation.starHandles.includes(nudgeStarHandle)
+                    ? nudgeStarHandle
+                    : activeShapingConstellation.starHandles[0]
+                }
+                onChange={(e) => setNudgeStarHandle(e.target.value)}
+                className="min-h-[28px] rounded-md border border-white/15 bg-black/70 px-1.5 py-0.5 text-[10px] text-white"
+              >
+                {activeShapingConstellation.starHandles.map((h) => (
+                  <option key={h} value={h}>
+                    @{h}
+                  </option>
+                ))}
+              </select>
+              {(
+                [
+                  { label: "←", title: "Move star left", dx: -24, dy: 0 },
+                  { label: "↑", title: "Move star up", dx: 0, dy: -24 },
+                  { label: "↓", title: "Move star down", dx: 0, dy: 24 },
+                  { label: "→", title: "Move star right", dx: 24, dy: 0 },
+                ] as const
+              ).map((dir) => (
+                <button
+                  key={dir.title}
+                  type="button"
+                  aria-label={dir.title}
+                  title={dir.title}
+                  onClick={() => {
+                    const targetH =
+                      nudgeStarHandle && activeShapingConstellation.starHandles.includes(nudgeStarHandle)
+                        ? nudgeStarHandle
+                        : activeShapingConstellation.starHandles[0];
+                    if (!targetH) return;
+                    const key = targetH.toLowerCase();
+                    const body = bodiesRef.current.get(key);
+                    if (!body) return;
+                    const prevDraft = {
+                      constellations: structuredClone(shapingState.draft.constellations),
+                      starOverrides: structuredClone(shapingState.draft.starOverrides),
+                    };
+                    const safe = enforcePortalExclusion(
+                      body.x + dir.dx,
+                      body.y + dir.dy,
+                      zoneRef.current
+                    );
+                    body.x = safe.x;
+                    body.y = safe.y;
+                    body.targetX = safe.x;
+                    body.targetY = safe.y;
+                    const next = updateSingleStarOverride(
+                      {
+                        constellations: shapingState.draft.constellations,
+                        starOverrides: shapingState.draft.starOverrides,
+                        collections: collectionsRef.current,
+                      },
+                      targetH,
+                      safe.x,
+                      safe.y,
+                      zoneRef.current
+                    );
+                    constellationsRef.current = next.constellations;
+                    starOverridesRef.current = next.starOverrides;
+                    setShapingState((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            draft: {
+                              constellations: next.constellations,
+                              starOverrides: next.starOverrides,
+                            },
+                            undoStack: [...prev.undoStack, prevDraft],
+                          }
+                        : null
+                    );
+                  }}
+                  className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md border border-white/15 bg-white/5 text-xs text-slate-100 hover:bg-white/15 cursor-pointer"
+                >
+                  {dir.label}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             data-testid="shaper-undo-btn"
@@ -1739,9 +1828,8 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
 
       {hoveredStarInfo && hoveredCardPos && (
         <div
-          role="status"
           data-testid="star-hover-card"
-          className="fixed z-30 pointer-events-none w-[224px] rounded-xl border border-white/15 bg-black/65 px-3 py-2.5 text-left backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.65)]"
+          className="fixed z-30 pointer-events-none w-[224px] rounded-xl border border-white/15 bg-black/75 px-3 py-2.5 text-left backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.65)]"
           style={{ left: hoveredCardPos.left, top: hoveredCardPos.top }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -1831,7 +1919,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
             ref={statCardDialogRef}
             role="dialog"
             aria-modal="true"
-            aria-label={`Younique Stat Card for @${statCardStar.handle}`}
+            aria-labelledby="younique-stat-card-heading"
             data-atom-id="younique-stat-card"
             data-testid="younique-stat-card"
             className="w-full max-w-md rounded-2xl border border-white/15 bg-[#060913]/95 p-5 text-left shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
@@ -1840,9 +1928,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-base font-bold text-white truncate">
+                  <h2 id="younique-stat-card-heading" className="font-mono text-base font-bold text-white truncate">
                     @{statCardStar.handle}
-                  </span>
+                  </h2>
                   <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-sky-200">
                     Homeverse
                   </span>
@@ -1882,15 +1970,15 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
                       y: rect.bottom + 6,
                     });
                   }}
-                  className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/75 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
+                  className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-white/15 bg-white/5 p-1.5 text-slate-200 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
                 >
-                  <MoreVertical className="h-4 w-4" />
+                  <MoreVertical className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   aria-label="Close Younique Stat Card"
                   onClick={() => setStatCardStar(null)}
-                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-mono text-white/60 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
+                  className="inline-flex min-h-[32px] items-center rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-mono text-slate-200 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
                 >
                   Close
                 </button>
@@ -2254,8 +2342,8 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
               </button>
             </div>
 
-            {isSignedIn && (
-              <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
+              {isSignedIn ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -2272,19 +2360,32 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   Manage Constellations ({constellations.length})
                 </button>
+              ) : (
                 <button
                   type="button"
+                  data-testid="starfield-explorer-signin-btn"
                   onClick={() => {
                     setExplorerOpen(false);
-                    setObservatoryState({ open: true, starHandle: null });
+                    onRequestSignInRef.current?.();
                   }}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-xs text-sky-100 hover:bg-sky-500/25 cursor-pointer"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 font-mono text-xs text-emerald-100 hover:bg-emerald-500/25 cursor-pointer"
                 >
-                  <Telescope className="h-3.5 w-3.5" aria-hidden="true" />
-                  Open Observatory
+                  Sign In to Manage Constellations
                 </button>
-              </div>
-            )}
+              )}
+              <button
+                type="button"
+                data-testid="starfield-explorer-observatory-btn"
+                onClick={() => {
+                  setExplorerOpen(false);
+                  setObservatoryState({ open: true, starHandle: null });
+                }}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-xs text-sky-100 hover:bg-sky-500/25 cursor-pointer"
+              >
+                <Telescope className="h-3.5 w-3.5" aria-hidden="true" />
+                Open Observatory
+              </button>
+            </div>
 
             <ul className="mt-4 space-y-2" aria-label="Stars in sky">
               {stars.map((s) => {
@@ -2293,6 +2394,7 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
                   <li key={s.handle}>
                     <button
                       type="button"
+                      aria-label={`Inspect @${s.handle} (${s.displayName})`}
                       onClick={() => {
                         setExplorerOpen(false);
                         statCardOpenedAtRef.current = performance.now();

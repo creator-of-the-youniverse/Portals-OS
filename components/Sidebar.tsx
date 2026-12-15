@@ -113,21 +113,24 @@ const Sidebar: React.FC = () => {
                         )}
                         <h3 className="text-2xl font-bold text-white tracking-wider">{selectedPwa.label}</h3>
                         <button
+                          type="button"
+                          aria-label={favoriteNodes.includes(selectedPwa.id) ? `Remove ${selectedPwa.label} from stars` : `Favorite ${selectedPwa.label} as star`}
+                          aria-pressed={favoriteNodes.includes(selectedPwa.id)}
                           onClick={(e) => { e.stopPropagation(); toggleFavoriteNode(selectedPwa.id); }}
-                          className="text-white/30 hover:text-yellow-400 transition-colors p-1"
+                          className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-slate-300 hover:text-yellow-400 transition-colors p-1 cursor-pointer"
                           data-one={favoriteNodes.includes(selectedPwa.id) ? "Remove from Stars" : "Favorite as Star"}
                         >
-                          <Star className={`w-5 h-5 ${favoriteNodes.includes(selectedPwa.id) ? 'fill-yellow-400 text-yellow-400' : ''}`} />
+                          <Star className={`w-5 h-5 ${favoriteNodes.includes(selectedPwa.id) ? 'fill-yellow-400 text-yellow-400' : ''}`} aria-hidden="true" />
                         </button>
                       </div>
                     </div>
-                    <p className="text-[11px] text-white/50 tracking-widest uppercase mb-4 relative z-10">ROLE // <span className="text-white/90">{selectedPwa.role || "N/A"}</span></p>
+                    <p className="text-[11px] text-slate-300 tracking-widest uppercase mb-4 relative z-10">ROLE // <span className="text-white">{selectedPwa.role || "N/A"}</span></p>
 
                     {/* Category badge */}
                     {agentData && (
                       <div className="mb-4 relative z-10 flex flex-wrap gap-2">
                         <div className="flex flex-col gap-1">
-                          <span className="text-[9px] text-white/30 uppercase tracking-tighter">Primary Domain</span>
+                          <span className="text-[10px] text-slate-300 uppercase tracking-tight">Primary Domain</span>
                           <span
                             className="text-[10px] font-mono tracking-wider px-2 py-1 rounded-md border"
                             style={{
@@ -141,7 +144,7 @@ const Sidebar: React.FC = () => {
                         </div>
                         {parentSquad && (
                           <div className="flex flex-col gap-1">
-                            <span className="text-[9px] text-white/30 uppercase tracking-tighter">Tactical Squad</span>
+                            <span className="text-[10px] text-slate-300 uppercase tracking-tight">Tactical Squad</span>
                             <span className="text-[10px] font-mono tracking-wider px-2 py-1 rounded-md border"
                               style={{
                                 color: parentSquad.colorHex,

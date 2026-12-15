@@ -26,6 +26,7 @@ import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
 import YouuniverseRadioBar from "./components/YouuniverseRadioBar";
 import { FlowingLight } from "./components/FlowingLight";
 import { AtomAccessibilityControls } from "./components/AtomAccessibilityControls";
+import { loadAtomPreferences } from "./lib/atomPreferences";
 
 // First-Touch Onboarding System
 import AtLineGateway from "./components/gateway/AtLineGateway";
@@ -734,11 +735,13 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (subdomainOsActive && !initialGreetingSpoken) {
-      const welcomeAudios = Array.from({ length: 25 }, (_, i) => `/assets/audio/welcome_${i + 1}.mp3`);
-      const randomAudio = welcomeAudios[Math.floor(Math.random() * welcomeAudios.length)];
-      import('./lib/audioUtils').then(({ playAudio }) => {
-        playAudio(randomAudio, undefined, 0.3);
-      });
+      if (!loadAtomPreferences().voiceMuted) {
+        const welcomeAudios = Array.from({ length: 25 }, (_, i) => `/assets/audio/welcome_${i + 1}.mp3`);
+        const randomAudio = welcomeAudios[Math.floor(Math.random() * welcomeAudios.length)];
+        import('./lib/audioUtils').then(({ playAudio }) => {
+          playAudio(randomAudio, undefined, 0.3);
+        });
+      }
       setInitialGreetingSpoken(true);
     }
   }, [subdomainOsActive, initialGreetingSpoken, setInitialGreetingSpoken]);
@@ -878,7 +881,9 @@ const App: React.FC = () => {
         // Transition through portal animation straight to provisional Homeverse (4-act post-claim dialogue removed)
         setOwnerRole('PROVISIONAL_OWNER');
         setOnboardingPhase('PORTAL_TRANSITION');
-        playRandomWelcomeMessage();
+        if (!loadAtomPreferences().voiceMuted) {
+          playRandomWelcomeMessage();
+        }
 
         setTimeout(() => {
           completeOnboardingDialogue();
@@ -1126,9 +1131,9 @@ const App: React.FC = () => {
         ? Math.hypot(touch.clientX - touchStart.x, touch.clientY - touchStart.y)
         : 0;
       touchStart = null;
-      const targetEl = e.target as HTMLElement | null;
+      const targetEl = e.target;
       const targetIsAtLine = Boolean(
-        targetEl?.closest?.('[data-testid="at-line-container"]')
+        targetEl instanceof Element && targetEl.closest('[data-testid="at-line-container"]')
       );
       const outcome = mobileCoordinator.recordTap({
         targetIsAtLine,
@@ -1286,18 +1291,18 @@ const App: React.FC = () => {
                 Set a new password for your human continuity identity. All prior sessions will be revoked.
               </p>
               {resetError && (
-                <div className="mb-4 p-3 rounded-lg bg-amber-950/40 border border-amber-500/30 text-amber-300 text-xs">
+                <div role="alert" className="mb-4 p-3 rounded-lg bg-amber-950/60 border border-amber-400/40 text-amber-200 text-xs">
                   {resetError}
                 </div>
               )}
               {resetSuccess ? (
-                <div className="space-y-4">
-                  <div className="p-3 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs">
+                <div role="status" className="space-y-4">
+                  <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-400/40 text-emerald-200 text-xs">
                     {resetSuccess}
                   </div>
                   <a
                     href="/"
-                    className="block w-full text-center py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white text-xs rounded-lg"
+                    className="block w-full text-center py-2.5 px-4 bg-emerald-700 hover:bg-emerald-600 text-white text-xs rounded-lg"
                   >
                     Return to Gateway
                   </a>
@@ -1305,22 +1310,23 @@ const App: React.FC = () => {
               ) : (
                 <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
                   <div>
-                    <label className="block text-xs text-zinc-400 mb-1.5">
+                    <label htmlFor="reset-new-password" className="block text-xs text-zinc-200 mb-1.5">
                       New Password
                     </label>
                     <input
+                      id="reset-new-password"
                       type="password"
                       value={resetNewPassword}
                       onChange={(e) => setResetNewPassword(e.target.value)}
                       placeholder="Min 10 chars, upper + lower + number"
                       required
-                      className="w-full px-3 py-2 bg-zinc-950/80 border border-zinc-800 focus:border-emerald-500 rounded-lg text-sm text-zinc-100 outline-none"
+                      className="w-full px-3 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 rounded-lg text-sm text-zinc-100 outline-none"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={resetSubmitting || !resetTokenFromUrl}
-                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs rounded-lg"
+                    className="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs rounded-lg cursor-pointer"
                   >
                     {resetSubmitting ? "Updating Password..." : "Update Password"}
                   </button>
@@ -1409,46 +1415,9 @@ const App: React.FC = () => {
                   exit={{ opacity: 0, scale: 1.05 }}
                   transition={{ duration: 0.8, ease: "easeInOut" }}
                 >
-                  {/* Accessible footer landmark with high-contrast links */}
-                  <motion.footer
-                    aria-label="Platform footer links"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 1.6, duration: 1.2 }}
-                    className="absolute bottom-6 inset-x-4 z-30 pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-[11px] font-mono tracking-[0.2em] uppercase"
-                  >
-                    <span className="text-slate-300/85">The Youniverse · ItsYouOnline.com</span>
-                    <span aria-hidden="true" className="text-slate-400/65">·</span>
-                    <a
-                      href={resolveFoundingMembershipsUrl("/founding-angels")}
-                      onClick={(e) => {
-                        const target = resolveFoundingMembershipsUrl("/founding-angels");
-                        if (target.startsWith("/")) {
-                          e.preventDefault();
-                          window.history.pushState({}, "", target);
-                          setCurrentPath(target);
-                        }
-                      }}
-                      data-atom-id="gateway-founding-link"
-                      data-testid="gateway-founding-memberships-link"
-                      className="inline-flex min-h-[36px] items-center text-slate-200 hover:text-amber-200 transition-colors whitespace-nowrap py-1 px-1.5 touch-manipulation"
-                    >
-                      Founding Memberships
-                    </a>
-                    <span aria-hidden="true" className="text-slate-400/65">·</span>
-                    <a
-                      href="https://discord.gg/9WyB8n6jM4"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-atom-id="gateway-discord-link"
-                      data-testid="gateway-discord-link"
-                      className="inline-flex min-h-[36px] items-center text-slate-200 hover:text-indigo-200 transition-colors whitespace-nowrap py-1 px-1.5 touch-manipulation"
-                    >
-                      Discord
-                    </a>
-                  </motion.footer>
+                  <h1 className="sr-only">ItsYouOnline — The Youniverse Portal Gateway</h1>
                   {landingSignedIn && (
-                    <div className="fixed bottom-6 right-6 z-30 pointer-events-auto flex items-center gap-2 rounded-full border border-sky-400/35 bg-black/70 px-3.5 py-1.5 text-[11px] font-mono text-sky-200 backdrop-blur-md shadow-[0_0_20px_rgba(56,189,248,0.2)]">
+                    <div className="fixed bottom-6 right-6 z-30 pointer-events-auto flex items-center gap-2 rounded-full border border-sky-400/35 bg-black/75 px-3.5 py-1.5 text-[11px] font-mono text-sky-200 backdrop-blur-md shadow-[0_0_20px_rgba(56,189,248,0.2)]">
                       <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
                       <span>
                         @{homeverseHandle || ownedHandles[0] || "owner"}
@@ -1456,7 +1425,7 @@ const App: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleLandingSignOut}
-                        className="ml-1 text-white/50 hover:text-white transition-colors cursor-pointer"
+                        className="ml-1 min-h-[28px] px-1 text-slate-200 hover:text-white transition-colors cursor-pointer"
                       >
                         Sign Out
                       </button>
@@ -1572,6 +1541,7 @@ const App: React.FC = () => {
             transition={{ duration: 1.5 }}
             className="fixed inset-0 overflow-hidden bg-black font-sans"
           >
+            <h1 className="sr-only">@{identity?.username || "Owner"} Portals OS Desktop</h1>
             <Desktop>
               {windows.map((win) => {
                 const allApps = getAllApps(projectFolders, weavedWidgets);
@@ -1675,6 +1645,45 @@ const App: React.FC = () => {
         ) : null}
       </AnimatePresence>
       </main>
+      {showGateway && !isFoundingAngelsOffer && !isFoundingAngelsSuccess && !isFoundingAngelsCancel && !isGenesisRegistryRoute && !isClubRoute && !isResetPasswordRoute && !showClaimRoute && !showPublicYouniverse && !showPortalTransition && !subdomainOsActive && (
+        <motion.footer
+          aria-label="Platform footer links"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 1.6, duration: 1.2 }}
+          className="fixed bottom-6 inset-x-4 z-30 pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-[11px] font-mono tracking-[0.2em] uppercase"
+        >
+          <span className="text-slate-300">The Youniverse · ItsYouOnline.com</span>
+          <span aria-hidden="true" className="text-slate-400">·</span>
+          <a
+            href={resolveFoundingMembershipsUrl("/founding-angels")}
+            onClick={(e) => {
+              const target = resolveFoundingMembershipsUrl("/founding-angels");
+              if (target.startsWith("/")) {
+                e.preventDefault();
+                window.history.pushState({}, "", target);
+                setCurrentPath(target);
+              }
+            }}
+            data-atom-id="gateway-founding-link"
+            data-testid="gateway-founding-memberships-link"
+            className="inline-flex min-h-[36px] items-center text-slate-200 hover:text-amber-200 transition-colors whitespace-nowrap py-1 px-1.5 touch-manipulation"
+          >
+            Founding Memberships
+          </a>
+          <span aria-hidden="true" className="text-slate-400">·</span>
+          <a
+            href="https://discord.gg/9WyB8n6jM4"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-atom-id="gateway-discord-link"
+            data-testid="gateway-discord-link"
+            className="inline-flex min-h-[36px] items-center text-slate-200 hover:text-indigo-200 transition-colors whitespace-nowrap py-1 px-1.5 touch-manipulation"
+          >
+            Discord
+          </a>
+        </motion.footer>
+      )}
       {/* Verification failure banner — rendered outside the routing AnimatePresence
           so it is visible regardless of current route. */}
       <AnimatePresence>
@@ -1692,8 +1701,9 @@ const App: React.FC = () => {
               {verificationError}
             </span>
             <button
+              type="button"
               onClick={() => setVerificationError(null)}
-              className="ml-2 p-1 rounded-md hover:bg-white/10 transition-colors text-amber-400/40 hover:text-amber-300"
+              className="ml-2 inline-flex min-h-[28px] min-w-[28px] items-center justify-center p-1 rounded-md hover:bg-white/10 transition-colors text-amber-200 hover:text-white cursor-pointer"
               aria-label="Dismiss verification warning"
             >
               ✕

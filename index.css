@@ -181,17 +181,16 @@
   border: 0;
 }
 
-/* High-contrast translucent ATOM speech box surface */
+/* High-contrast translucent glass ATOM speech box surface */
 .atom-speech-surface {
-  background: rgba(4, 10, 22, 0.92);
+  background: rgba(6, 10, 20, 0.80);
   border: 1px solid rgba(103, 232, 249, 0.42);
   color: #f8fafc;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.78),
-    0 0 0 1px rgba(15, 23, 42, 0.7),
-    0 0 28px rgba(34, 211, 238, 0.16);
+    0 14px 40px rgba(0, 0, 0, 0.72),
+    0 0 24px rgba(34, 211, 238, 0.16);
 }
 
 /* Respect OS reduced-motion and ATOM reduced-motion preference */

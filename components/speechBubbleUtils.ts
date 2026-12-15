@@ -37,7 +37,7 @@ const listeners = new Set<(text: string) => void>();
 const tourBubbleListeners = new Set<(bubble: InteractiveTourBubble | null) => void>();
 const guidedTargetListeners = new Set<(target: AtomGuidedTarget | null) => void>();
 const replayListeners = new Set<() => void>();
-const explainListeners = new Set<() => void>();
+const explainListeners = new Set<(target?: HTMLElement | null) => void>();
 
 let currentTourBubble: InteractiveTourBubble | null = null;
 let currentGuidedTarget: AtomGuidedTarget | null = null;
@@ -89,7 +89,7 @@ export const setAtomGuidedTarget = (target: AtomGuidedTarget | null) => {
 
 export const registerAtomCommandCallbacks = (handlers: {
   onReplay: () => void;
-  onExplainCurrent: () => void;
+  onExplainCurrent: (target?: HTMLElement | null) => void;
 }) => {
   replayListeners.add(handlers.onReplay);
   explainListeners.add(handlers.onExplainCurrent);
@@ -103,6 +103,6 @@ export const requestAtomReplay = () => {
   replayListeners.forEach((cb) => cb());
 };
 
-export const requestAtomExplainCurrent = () => {
-  explainListeners.forEach((cb) => cb());
+export const requestAtomExplainCurrent = (target?: HTMLElement | null) => {
+  explainListeners.forEach((cb) => cb(target));
 };

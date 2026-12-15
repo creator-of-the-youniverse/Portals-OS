@@ -65,10 +65,19 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
     []
   );
 
-  // Auto-focus the @ line on mount (skip on compact mobile so keyboard stays hidden until tapped)
+  // Guarded auto-focus on @ line only if focus has not already moved (never hijack Skip-to-Main)
   useEffect(() => {
     if (compactMobile && !isMobileExpanded) return;
-    const t = setTimeout(() => handleRef.current?.focus(), 800);
+    const t = setTimeout(() => {
+      if (
+        typeof document !== "undefined" &&
+        (document.activeElement === null ||
+          document.activeElement === document.body ||
+          document.activeElement === document.documentElement)
+      ) {
+        handleRef.current?.focus();
+      }
+    }, 800);
     return () => clearTimeout(t);
   }, [compactMobile, isMobileExpanded]);
 
@@ -157,6 +166,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
         <div
           className={`relative transition-all duration-300 ease-out ${atLineWidthPx ? "" : "w-64 sm:w-72"}`}
           style={{ width: atLineWidthPx ? `${atLineWidthPx}px` : undefined }}
+          data-atom-container="true"
           data-atom="Type any @handle to enter or claim yours"
           data-testid="at-line-container"
           data-starfield-gesture="true"
@@ -202,6 +212,8 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
           {/* Actual Input */}
           <input
             ref={handleRef}
+            id="gateway-handle-input"
+            name="handle"
             type="text"
             value={handleInput}
             onChange={onHandleChange}
@@ -213,6 +225,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
             data-atom-id="gateway-at-line"
             aria-label="Enter @handle to enter or claim your Youniverse"
             aria-invalid={Boolean(claimError)}
+            aria-errormessage={claimError ? "gateway-claim-error" : undefined}
             aria-describedby={claimError ? "gateway-claim-error" : undefined}
             placeholder={handleInput === "" ? "      " : ""}
             autoComplete="off"
@@ -357,7 +370,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
               data-testid="mobile-gateway-collapse-btn"
               data-starfield-gesture="true"
               onClick={onCollapseMobile}
-              className="mt-4 rounded-full border border-white/15 bg-black/60 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-white/60 hover:text-white transition-colors cursor-pointer"
+              className="mt-4 min-h-[36px] rounded-full border border-white/20 bg-black/75 px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider text-slate-200 hover:text-white transition-colors cursor-pointer"
             >
               Collapse Portal
             </button>

@@ -85,6 +85,13 @@ export const ClubRadioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (cmd?.type === "ticker") setTickerText(cmd.payload?.text || "");
       else if (cmd?.type === "dj_banter") setDjBanter(cmd.payload?.text || "");
       else if (cmd?.type === "tts" && cmd.payload?.text) {
+        try {
+          const prefsRaw = localStorage.getItem("portals_atom_accessibility_prefs_v1");
+          const muted = prefsRaw ? JSON.parse(prefsRaw)?.voiceMuted !== false : true;
+          if (muted) return;
+        } catch {
+          return;
+        }
         const utterance = new SpeechSynthesisUtterance(cmd.payload.text);
         utterance.rate = 0.9;
         utterance.pitch = 0.8;

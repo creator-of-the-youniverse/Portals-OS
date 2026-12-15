@@ -35,7 +35,7 @@ const TOUR_BEATS: BeatConfig[] = [
     id: "GREETING_PAUSE",
     speaker: "ATOM",
     message:
-      "Hello. If we've met before, then you know what to do. I'll see you inside. (Shake mouse or double-tap @ to skip; triple-tap screen for Owner Sign In. On mobile, single-tap gives my insight and double-tap confirms.)",
+      "Hello. If we've met before, then you know what to do. I'll see you inside. (Shake mouse or double-tap @ to skip; triple-tap screen for Owner Sign In. On mobile, tap a star for my insight or hold 500ms to open its card.)",
     nextLabel: "Next ->",
   },
   {
@@ -97,7 +97,7 @@ const TOUR_BEATS: BeatConfig[] = [
     id: "HOMEVERSE_STARS",
     speaker: "ATOM",
     message:
-      "Each star floating in the outer black space is someone's Homeverse. Hover or single-tap a star for Younique Stats, or click / double-tap to open their Stat Card with clickable links to every Youniverse they own. Type any @name to warp straight there — or claim it if it's open.",
+      "Each star floating in the outer black space is someone's Homeverse. Hover or tap a star for Younique Stats, or click / hold 500ms to open its Stat Card with links to every Youniverse they own. Type any @name to warp straight there — or claim it if it's open.",
     nextLabel: "Next ->",
   },
   {
@@ -131,6 +131,7 @@ export const AtomOnboardingTour: React.FC<AtomOnboardingTourProps> = ({
 }) => {
   const [beatIndex, setBeatIndex] = useState<number>(-1);
   const initializedRef = useRef<boolean>(false);
+  const wasTourActiveRef = useRef<boolean>(false);
 
   const markTourDone = useCallback(() => {
     try {
@@ -222,12 +223,18 @@ export const AtomOnboardingTour: React.FC<AtomOnboardingTourProps> = ({
   // Sync current tour beat into Atom's own speech card (NO auto-advance; user clicks Next)
   useEffect(() => {
     if (beatIndex < 0) {
-      setAtomGuidedTarget(null);
-      setInteractiveTourBubble(null);
+      if (wasTourActiveRef.current) {
+        wasTourActiveRef.current = false;
+        setAtomGuidedTarget(null);
+        setInteractiveTourBubble(null);
+      }
       return;
     }
 
+    wasTourActiveRef.current = true;
+
     if (beatIndex >= TOUR_BEATS.length) {
+      wasTourActiveRef.current = false;
       markTourDone();
       setAtomGuidedTarget(null);
       setInteractiveTourBubble(null);

@@ -186,6 +186,18 @@ const ClaimYouniverse: React.FC<ClaimYouniverseProps> = ({ prefilledHandle }) =>
 
   const cleanHandle = handle.replace(/^@+/, "").trim().toLowerCase();
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (step === "atom") {
+      document.body.dataset.atomCeremony = "true";
+    } else {
+      delete document.body.dataset.atomCeremony;
+    }
+    return () => {
+      delete document.body.dataset.atomCeremony;
+    };
+  }, [step]);
+
   // ── Step 1: Confirm handle ──────────────────────────────────
   const handleContinue = () => {
     if (!cleanHandle) return;
@@ -343,7 +355,7 @@ const ClaimYouniverse: React.FC<ClaimYouniverseProps> = ({ prefilledHandle }) =>
   return (
     <PortalLayout>
       {/* Scroll wrapper — PortalLayout is fixed/inset-0 so we need overflow-y-auto here */}
-      <div className="absolute inset-0 overflow-y-auto">
+      <div data-scrollable="true" className="absolute inset-0 overflow-y-auto">
       <div className="relative min-w-0 w-full flex flex-col items-center justify-start px-4 py-10">
         {/* Cosmic background glow */}
         <div className="pointer-events-none fixed inset-0 flex items-center justify-center overflow-hidden">

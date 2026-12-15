@@ -226,8 +226,9 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
         ref={managerDialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Constellation and Collection Manager"
+        aria-labelledby="constellation-manager-heading"
         data-atom-id="constellation-manager"
+        data-atom-container="true"
         data-testid="constellation-manager-modal"
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#060a15]/95 text-white shadow-[0_24px_80px_rgba(0,0,0,0.9)]"
@@ -235,30 +236,34 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-cyan-300" />
-            <h2 className="font-mono text-sm font-bold tracking-wide text-white">
-              Starfield · Collections & Constellations
+            <Sparkles className="h-4 w-4 text-cyan-300" aria-hidden="true" />
+            <h2 id="constellation-manager-heading" className="font-mono text-sm font-bold tracking-wide text-white">
+              Starfield · Collections &amp; Constellations
             </h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div role="tablist" aria-label="Manager sections" className="flex items-center gap-2">
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "constellations"}
               onClick={() => setTab("constellations")}
-              className={`rounded-lg px-2.5 py-1 font-mono text-xs cursor-pointer ${
+              className={`min-h-[32px] rounded-lg px-2.5 py-1 font-mono text-xs cursor-pointer ${
                 tab === "constellations"
                   ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
-                  : "text-white/60 hover:text-white"
+                  : "text-slate-300 hover:text-white"
               }`}
             >
               Constellations ({constellations.length})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "collections"}
               onClick={() => setTab("collections")}
-              className={`rounded-lg px-2.5 py-1 font-mono text-xs cursor-pointer ${
+              className={`min-h-[32px] rounded-lg px-2.5 py-1 font-mono text-xs cursor-pointer ${
                 tab === "collections"
                   ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
-                  : "text-white/60 hover:text-white"
+                  : "text-slate-300 hover:text-white"
               }`}
             >
               Collections ({collections.length})
@@ -267,9 +272,9 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
               type="button"
               onClick={onClose}
               aria-label="Close manager"
-              className="rounded-lg p-1.5 text-white/60 hover:bg-white/10 hover:text-white cursor-pointer"
+              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -283,7 +288,7 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
         {tab === "constellations" ? (
           <div className="flex flex-1 min-h-0 flex-col sm:flex-row overflow-hidden">
             {/* Sidebar list */}
-            <div className="w-full sm:w-60 shrink-0 border-b sm:border-b-0 sm:border-r border-white/10 p-3 flex flex-col gap-2 overflow-y-auto max-h-48 sm:max-h-none">
+            <div data-scrollable="true" className="w-full sm:w-60 shrink-0 border-b sm:border-b-0 sm:border-r border-white/10 p-3 flex flex-col gap-2 overflow-y-auto max-h-48 sm:max-h-none">
               <div className="flex items-center justify-between gap-2">
                 <select
                   aria-label="Filter by collection"
@@ -315,14 +320,15 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                     );
                   }}
                   title="New constellation"
-                  className="shrink-0 rounded-lg border border-cyan-400/40 bg-cyan-500/15 p-1.5 text-cyan-200 hover:bg-cyan-500/25 cursor-pointer"
+                  aria-label="Create new constellation"
+                  className="shrink-0 inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-lg border border-cyan-400/40 bg-cyan-500/15 p-1.5 text-cyan-200 hover:bg-cyan-500/25 cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
 
               {filteredConstellations.length === 0 ? (
-                <p className="py-4 text-center font-mono text-[11px] text-white/45">
+                <p className="py-4 text-center font-mono text-[11px] text-slate-300">
                   No constellations in this view yet.
                 </p>
               ) : (
@@ -356,7 +362,7 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
             </div>
 
             {/* Editor Pane */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div data-scrollable="true" className="flex-1 overflow-y-auto p-4 space-y-4">
               {!creatingNew && !selectedConstellation ? (
                 <div className="py-10 text-center font-mono text-xs text-white/50">
                   Select a constellation or click + to create one (e.g. My Ideas, Family, Dreams, Business, Projects).
@@ -374,10 +380,11 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-mono text-[10px] uppercase text-white/55 mb-1">
+                      <label htmlFor="constellation-name-input" className="block font-mono text-[10px] uppercase text-slate-300 mb-1">
                         Name
                       </label>
                       <input
+                        id="constellation-name-input"
                         type="text"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
@@ -387,10 +394,11 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                       />
                     </div>
                     <div>
-                      <label className="block font-mono text-[10px] uppercase text-white/55 mb-1">
+                      <label htmlFor="constellation-collection-select" className="block font-mono text-[10px] uppercase text-slate-300 mb-1">
                         Collection
                       </label>
                       <select
+                        id="constellation-collection-select"
                         value={collectionId}
                         onChange={(e) => setCollectionId(e.target.value)}
                         className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 font-mono text-xs text-white"
@@ -406,10 +414,11 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                   </div>
 
                   <div>
-                    <label className="block font-mono text-[10px] uppercase text-white/55 mb-1">
+                    <label htmlFor="constellation-description-input" className="block font-mono text-[10px] uppercase text-slate-300 mb-1">
                       Description
                     </label>
                     <input
+                      id="constellation-description-input"
                       type="text"
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
@@ -421,15 +430,16 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
 
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[10px] uppercase text-white/55 mr-1">Color</span>
+                      <span className="font-mono text-[10px] uppercase text-slate-300 mr-1">Color</span>
                       {COLOR_SWATCHES.map((swatch) => (
                         <button
                           key={swatch}
                           type="button"
                           onClick={() => setColor(swatch)}
                           aria-label={`Color ${swatch}`}
-                          className={`h-5 w-5 rounded-full border cursor-pointer ${
-                            color === swatch ? "border-white scale-110" : "border-white/20"
+                          aria-pressed={color === swatch}
+                          className={`h-6 w-6 rounded-full border cursor-pointer ${
+                            color === swatch ? "border-white scale-110" : "border-white/25"
                           }`}
                           style={{ backgroundColor: swatch }}
                         />
@@ -587,18 +597,18 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                                 disabled={i === 0}
                                 onClick={() => void moveStar(i, -1)}
                                 aria-label={`Move @${h} up`}
-                                className="rounded p-1 text-white/60 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
+                                className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
                               >
-                                <ArrowUp className="h-3.5 w-3.5" />
+                                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
                                 disabled={i === selectedConstellation.starHandles.length - 1}
                                 onClick={() => void moveStar(i, 1)}
                                 aria-label={`Move @${h} down`}
-                                className="rounded p-1 text-white/60 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
+                                className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
                               >
-                                <ArrowDown className="h-3.5 w-3.5" />
+                                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
@@ -606,7 +616,7 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                                   const res = await onReleaseStar(h);
                                   if (!res.ok) setErrorMsg(res.error || "Release failed.");
                                 }}
-                                className="ml-1 rounded-md border border-white/10 px-2 py-0.5 text-[10px] text-amber-200/85 hover:bg-amber-500/15 cursor-pointer"
+                                className="ml-1 min-h-[28px] rounded-md border border-white/15 px-2 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/15 cursor-pointer"
                               >
                                 Release
                               </button>
@@ -622,7 +632,7 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
           </div>
         ) : (
           /* Collections Tab */
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div data-scrollable="true" className="flex-1 overflow-y-auto p-4 space-y-4">
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -651,6 +661,7 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
                   type="text"
+                  aria-label="New collection name"
                   value={newColName}
                   onChange={(e) => setNewColName(e.target.value)}
                   placeholder="Collection name (e.g. Creative Worlds)"
@@ -659,6 +670,7 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                 />
                 <input
                   type="text"
+                  aria-label="New collection description"
                   value={newColDesc}
                   onChange={(e) => setNewColDesc(e.target.value)}
                   placeholder="Optional description"
@@ -672,9 +684,11 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                     <button
                       key={swatch}
                       type="button"
+                      aria-label={`Collection color ${swatch}`}
+                      aria-pressed={newColColor === swatch}
                       onClick={() => setNewColColor(swatch)}
-                      className={`h-4 w-4 rounded-full border cursor-pointer ${
-                        newColColor === swatch ? "border-white scale-110" : "border-white/20"
+                      className={`h-6 w-6 rounded-full border cursor-pointer ${
+                        newColColor === swatch ? "border-white scale-110" : "border-white/25"
                       }`}
                       style={{ backgroundColor: swatch }}
                     />
@@ -708,12 +722,14 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                         <div className="flex flex-wrap items-center gap-2">
                           <input
                             type="text"
+                            aria-label="Edit collection name"
                             value={editColName}
                             onChange={(e) => setEditColName(e.target.value)}
                             className="flex-1 min-w-[140px] rounded-md border border-white/15 bg-black/60 px-2.5 py-1 font-mono text-xs text-white"
                           />
                           <input
                             type="text"
+                            aria-label="Edit collection description"
                             value={editColDesc}
                             onChange={(e) => setEditColDesc(e.target.value)}
                             placeholder="Description"
@@ -773,9 +789,10 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                             >
                               Rename
                             </button>
-                            <button
+                              <button
                               type="button"
                               disabled={memberConstellations.length > 0}
+                              aria-label={`Delete empty collection ${col.name}`}
                               title={
                                 memberConstellations.length > 0
                                   ? "Remove constellations from this collection before deleting"
@@ -785,9 +802,9 @@ export const ConstellationManagerModal: React.FC<ConstellationManagerModalProps>
                                 const res = await onDeleteEmptyCollection(col.id);
                                 if (!res.ok) setErrorMsg(res.error || "Cannot delete non-empty collection.");
                               }}
-                              className="rounded-md border border-white/10 p-1 text-rose-300/80 hover:bg-rose-500/15 disabled:opacity-30 cursor-pointer"
+                              className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md border border-white/15 p-1 text-rose-300 hover:bg-rose-500/15 disabled:opacity-35 cursor-pointer"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -843,7 +860,8 @@ export const StarDetailsModal: React.FC<{
         ref={detailsDialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`Edit star details for @${star.handle}`}
+        aria-labelledby="star-details-heading"
+        data-atom-container="true"
         data-testid="star-details-modal"
         onClick={(e) => e.stopPropagation()}
         onSubmit={async (e) => {
@@ -862,23 +880,29 @@ export const StarDetailsModal: React.FC<{
         className="w-full max-w-md rounded-2xl border border-white/15 bg-[#060a15]/95 p-5 text-white shadow-2xl space-y-3"
       >
         <div className="flex items-center justify-between">
-          <h3 className="font-mono text-sm font-bold text-white">
+          <h2 id="star-details-heading" className="font-mono text-sm font-bold text-white">
             Star Details · @{star.handle}
-          </h3>
-          <button type="button" onClick={onClose} className="text-white/55 hover:text-white cursor-pointer">
-            <X className="h-4 w-4" />
+          </h2>
+          <button
+            type="button"
+            aria-label="Close star details"
+            onClick={onClose}
+            className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <p className="text-[11px] text-white/55">
+        <p className="text-[11px] text-slate-300">
           Personalize your local Starfield label, note, and highlight color for @{star.handle}. Canonical star identity stays unchanged.
         </p>
 
-        {err && <div className="font-mono text-xs text-rose-300">{err}</div>}
+        {err && <div role="alert" className="font-mono text-xs text-rose-300">{err}</div>}
 
         <div>
-          <label className="block font-mono text-[10px] uppercase text-white/55 mb-1">Personal Label</label>
+          <label htmlFor="star-personal-label" className="block font-mono text-[10px] uppercase text-slate-300 mb-1">Personal Label</label>
           <input
+            id="star-personal-label"
             type="text"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
@@ -889,8 +913,9 @@ export const StarDetailsModal: React.FC<{
         </div>
 
         <div>
-          <label className="block font-mono text-[10px] uppercase text-white/55 mb-1">Personal Note</label>
+          <label htmlFor="star-personal-note" className="block font-mono text-[10px] uppercase text-slate-300 mb-1">Personal Note</label>
           <textarea
+            id="star-personal-note"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={240}
@@ -901,14 +926,16 @@ export const StarDetailsModal: React.FC<{
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[10px] uppercase text-white/55">Highlight</span>
+          <span className="font-mono text-[10px] uppercase text-slate-300">Highlight</span>
           {["", ...COLOR_SWATCHES].map((swatch) => (
             <button
               key={swatch || "default"}
               type="button"
+              aria-label={`Highlight color ${swatch || "default"}`}
+              aria-pressed={accentColor === swatch}
               onClick={() => setAccentColor(swatch)}
-              className={`h-5 w-5 rounded-full border cursor-pointer ${
-                accentColor === swatch ? "border-white scale-110" : "border-white/25"
+              className={`h-6 w-6 rounded-full border cursor-pointer ${
+                accentColor === swatch ? "border-white scale-110" : "border-white/30"
               }`}
               style={{ backgroundColor: swatch || "transparent" }}
               title={swatch || "Default"}

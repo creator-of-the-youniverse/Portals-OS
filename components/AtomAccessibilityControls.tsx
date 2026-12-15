@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  detectSystemReducedMotion,
   loadAtomPreferences,
   saveAtomPreferences,
   subscribeAtomPreferences,
@@ -25,13 +26,41 @@ import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 export const AtomAccessibilityControls: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [prefs, setPrefs] = useState<AtomPreferences>(() => loadAtomPreferences());
+  const [sysReducedMotion, setSysReducedMotion] = useState(() => detectSystemReducedMotion());
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const lastExternalFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const unsub = subscribeAtomPreferences(setPrefs);
-    return unsub;
-  }, []);
+    const mq =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    const onMqChange = () => setSysReducedMotion(detectSystemReducedMotion());
+    mq?.addEventListener?.('change', onMqChange);
+
+    // Track last non-dialog interactive element so "Explain Control" explains page controls, not the A11y button.
+    const onFocusIn = (e: FocusEvent) => {
+      if (isOpen) return;
+      const el = e.target;
+      if (
+        el instanceof HTMLElement &&
+        el !== triggerRef.current &&
+        !el.closest('[data-testid="atom-controls-panel"]')
+      ) {
+        lastExternalFocusRef.current = el;
+      }
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+
+    return () => {
+      unsub();
+      mq?.removeEventListener?.('change', onMqChange);
+      document.removeEventListener('focusin', onFocusIn, true);
+    };
+  }, [isOpen]);
 
   useAccessibleDialog({
     isOpen,
@@ -48,15 +77,26 @@ export const AtomAccessibilityControls: React.FC = () => {
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         data-atom-id="atom-accessibility-trigger"
         data-testid="atom-accessibility-trigger"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onPointerDown={() => {
+          if (!isOpen && document.activeElement instanceof HTMLElement && document.activeElement !== triggerRef.current) {
+            lastExternalFocusRef.current = document.activeElement;
+          }
+        }}
+        onClick={() => {
+          if (!isOpen && document.activeElement instanceof HTMLElement && document.activeElement !== triggerRef.current) {
+            lastExternalFocusRef.current = document.activeElement;
+          }
+          setIsOpen((prev) => !prev);
+        }}
         aria-expanded={isOpen}
         aria-controls="atom-accessibility-dialog"
-        aria-label="ATOM & Accessibility Controls"
+        aria-label="ATOM and Accessibility Controls"
         title="ATOM & Accessibility Controls (Alt+Shift+A to explain focus)"
-        className="fixed bottom-4 left-4 z-[9980] inline-flex min-h-[44px] items-center gap-2 rounded-full border border-cyan-400/35 bg-slate-950/90 px-3.5 py-2 text-xs font-medium text-slate-100 shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-md hover:border-cyan-300/70 hover:bg-slate-900 transition-colors cursor-pointer"
+        className="fixed top-16 left-3 z-[9980] inline-flex min-h-[44px] items-center gap-2 rounded-full border border-cyan-400/40 bg-slate-950/90 px-3.5 py-2 text-xs font-medium text-slate-100 shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-md hover:border-cyan-300/70 hover:bg-slate-900 transition-colors cursor-pointer"
       >
         <SlidersHorizontal className="h-4 w-4 text-cyan-300 shrink-0" aria-hidden="true" />
         <span className="hidden sm:inline">ATOM &amp; Accessibility</span>
@@ -65,7 +105,7 @@ export const AtomAccessibilityControls: React.FC = () => {
 
       {isOpen && (
         <div
-          className="fixed inset-0 z-[9985] flex items-end sm:items-center justify-start sm:justify-center bg-black/65 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[9985] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
@@ -154,8 +194,13 @@ export const AtomAccessibilityControls: React.FC = () => {
 
               <ToggleRow
                 label="Reduce Motion"
-                description="Suppress particle swirl, smooth-scroll, and decorative animations."
-                checked={prefs.reducedMotion}
+                description={
+                  sysReducedMotion
+                    ? 'System prefers-reduced-motion is active (enforced across app).'
+                    : 'Suppress particle swirl, smooth-scroll, and decorative animations.'
+                }
+                checked={prefs.reducedMotion || sysReducedMotion}
+                badgeText={sysReducedMotion && !prefs.reducedMotion ? 'OS On' : undefined}
                 testId="atom-toggle-reduced-motion"
                 onToggle={() => updatePref('reducedMotion', !prefs.reducedMotion)}
               />
@@ -194,8 +239,8 @@ export const AtomAccessibilityControls: React.FC = () => {
                 data-testid="atom-action-replay"
                 disabled={!prefs.enabled}
                 onClick={() => {
-                  requestAtomReplay();
                   setIsOpen(false);
+                  window.setTimeout(() => requestAtomReplay(), 30);
                 }}
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-slate-800 disabled:opacity-45 cursor-pointer"
               >
@@ -208,8 +253,9 @@ export const AtomAccessibilityControls: React.FC = () => {
                 data-testid="atom-action-explain"
                 disabled={!prefs.enabled}
                 onClick={() => {
+                  const targetToExplain = lastExternalFocusRef.current;
                   setIsOpen(false);
-                  window.setTimeout(() => requestAtomExplainCurrent(), 40);
+                  window.setTimeout(() => requestAtomExplainCurrent(targetToExplain), 40);
                 }}
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-50 hover:bg-cyan-500/25 disabled:opacity-45 cursor-pointer"
               >
@@ -230,6 +276,7 @@ interface ToggleRowProps {
   checked: boolean;
   disabled?: boolean;
   icon?: React.ReactNode;
+  badgeText?: string;
   testId: string;
   onToggle: () => void;
 }
@@ -240,6 +287,7 @@ const ToggleRow: React.FC<ToggleRowProps> = ({
   checked,
   disabled = false,
   icon,
+  badgeText,
   testId,
   onToggle,
 }) => (
@@ -267,7 +315,7 @@ const ToggleRow: React.FC<ToggleRowProps> = ({
           : 'bg-slate-800 text-slate-300 border border-slate-700'
       }`}
     >
-      {checked ? 'On' : 'Off'}
+      {badgeText || (checked ? 'On' : 'Off')}
     </span>
   </button>
 );

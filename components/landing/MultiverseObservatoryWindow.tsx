@@ -142,7 +142,7 @@ export const MultiverseObservatoryWindow: React.FC<MultiverseObservatoryWindowPr
 
   const startInteraction = (type: "drag" | "resize", e: React.PointerEvent) => {
     if (maximized) return;
-    if ((e.target as HTMLElement)?.closest("button, a")) return;
+    if (e.target instanceof Element && e.target.closest("button, a")) return;
     e.preventDefault();
     e.stopPropagation();
     const target = e.currentTarget as HTMLElement;
@@ -186,6 +186,7 @@ export const MultiverseObservatoryWindow: React.FC<MultiverseObservatoryWindowPr
         aria-modal="true"
         aria-label="ItsYouOnline Multiverse Observatory"
         data-atom-id="observatory-window"
+        data-atom-container="true"
         data-testid="multiverse-observatory-window"
         className="fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-cyan-400/30 bg-[#050811]/95 text-white shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl pointer-events-auto"
         style={
@@ -350,8 +351,10 @@ export const MultiverseObservatoryWindow: React.FC<MultiverseObservatoryWindowPr
             data-testid="observatory-resize-handle"
             onPointerDown={(e) => startInteraction("resize", e)}
             title="Drag to resize"
+            role="separator"
+            aria-orientation="horizontal"
             aria-label="Resize Observatory window"
-            className="absolute bottom-0 right-0 z-20 h-5 w-5 cursor-nwse-resize flex items-end justify-end p-1 text-white/40 hover:text-cyan-300"
+            className="absolute bottom-0 right-0 z-20 h-7 w-7 cursor-nwse-resize flex items-end justify-end p-1 text-slate-300 hover:text-cyan-300"
             style={{ touchAction: "none" }}
           >
             <svg viewBox="0 0 12 12" className="h-3 w-3 fill-current">

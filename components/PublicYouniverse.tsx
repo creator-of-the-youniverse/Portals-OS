@@ -122,6 +122,17 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
             kind: 'unverified',
             message: 'This Youniverse is pending identity verification and is not publicly available yet.',
           });
+        } else if (isAtomTourDemo && handle.toLowerCase() === 'atom') {
+          setProfile({
+            handle: 'atom',
+            displayName: 'ATOM · Back of House Demo',
+            type: 'DEMO_PREVIEW',
+            bio: 'Interactive Public Face preview of a claimed Youniverse node. Use the Sovereign Bridge Orb to inspect Back of House entry.',
+            badges: [],
+          });
+          setOwnerHomeverse({ handle: 'atom', displayName: 'ATOM' });
+          setWidgets([]);
+          setErrorState(null);
         } else {
           setProfile(null);
           setWidgets([]);
@@ -132,24 +143,41 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
         }
       } catch (err) {
         console.error("Failed to load public profile", err);
-        setProfile(null);
-        setWidgets([]);
-        setErrorState({
-          kind: 'network',
-          message: 'Network error connecting to sovereign node.',
-        });
+        if (isAtomTourDemo && handle.toLowerCase() === 'atom') {
+          setProfile({
+            handle: 'atom',
+            displayName: 'ATOM · Back of House Demo',
+            type: 'DEMO_PREVIEW',
+            bio: 'Interactive Public Face preview of a claimed Youniverse node. Use the Sovereign Bridge Orb to inspect Back of House entry.',
+            badges: [],
+          });
+          setOwnerHomeverse({ handle: 'atom', displayName: 'ATOM' });
+          setWidgets([]);
+          setErrorState(null);
+        } else {
+          setProfile(null);
+          setWidgets([]);
+          setErrorState({
+            kind: 'network',
+            message: 'Network error connecting to sovereign node.',
+          });
+        }
       } finally {
         setLoading(false);
       }
     }
     fetchPublicData();
-  }, [handle]);
+  }, [handle, isAtomTourDemo]);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-400 flex items-center justify-center font-mono">
+      <div
+        role="status"
+        aria-live="polite"
+        className="h-full overflow-y-auto bg-zinc-950 text-zinc-300 flex items-center justify-center font-mono"
+      >
         <div className="animate-pulse flex items-center gap-2">
-          <Terminal className="w-5 h-5 text-emerald-500" />
+          <Terminal className="w-5 h-5 text-emerald-400" aria-hidden="true" />
           <span>Booting sovereign node @{handle}...</span>
         </div>
       </div>
@@ -158,27 +186,31 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
 
   if (errorState?.kind === 'unverified') {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-200 flex flex-col items-center justify-center p-6 font-mono text-center">
+      <div
+        data-scrollable="true"
+        className="h-full overflow-y-auto bg-zinc-950 text-zinc-200 flex flex-col items-center justify-center p-6 font-mono text-center"
+      >
         <div className="max-w-md bg-zinc-900 border border-amber-500/30 rounded-xl p-8 shadow-xl">
           <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto mb-4">
-            <Lock className="w-5 h-5" />
+            <Lock className="w-5 h-5" aria-hidden="true" />
           </div>
-          <h2 className="text-lg font-semibold text-white mb-2">Verification Pending</h2>
-          <p className="text-zinc-400 text-xs mb-6 leading-relaxed">
+          <h1 className="text-lg font-semibold text-white mb-2">Verification Pending</h1>
+          <p className="text-zinc-300 text-xs mb-6 leading-relaxed">
             @{handle}.itsyouonline.com has not completed identity verification and is not publicly available yet.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <a
-              href="https://itsyouonline.com"
-              className="inline-flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs px-4 py-2 rounded-md transition-colors"
+              href="/"
+              className="inline-flex min-h-[40px] items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs px-4 py-2 rounded-md transition-colors"
             >
-              Return to Gateway <ArrowUpRight className="w-3.5 h-3.5" />
+              Return to Gateway <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
             <button
+              type="button"
               onClick={onOpenLoginModal}
-              className="inline-flex items-center gap-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs px-4 py-2 rounded-md transition-colors"
+              className="inline-flex min-h-[40px] items-center gap-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs px-4 py-2 rounded-md transition-colors cursor-pointer"
             >
-              <Lock className="w-3.5 h-3.5" />
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               Owner Access
             </button>
           </div>
@@ -189,20 +221,23 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
 
   if (errorState || !profile) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-200 flex flex-col items-center justify-center p-6 font-mono text-center">
+      <div
+        data-scrollable="true"
+        className="h-full overflow-y-auto bg-zinc-950 text-zinc-200 flex flex-col items-center justify-center p-6 font-mono text-center"
+      >
         <div className="max-w-md bg-zinc-900 border border-zinc-800 rounded-xl p-8 shadow-xl">
-          <div className="w-12 h-12 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center mx-auto mb-4 font-bold text-lg">
+          <div className="w-12 h-12 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-300 flex items-center justify-center mx-auto mb-4 font-bold text-lg">
             !
           </div>
-          <h2 className="text-lg font-semibold text-white mb-2">Node Unreachable</h2>
-          <p className="text-zinc-400 text-xs mb-6 leading-relaxed">
+          <h1 className="text-lg font-semibold text-white mb-2">Node Unreachable</h1>
+          <p className="text-zinc-300 text-xs mb-6 leading-relaxed">
             {errorState?.message || 'This Youniverse is currently unavailable.'}
           </p>
           <a
-            href="https://itsyouonline.com"
-            className="inline-flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs px-4 py-2 rounded-md transition-colors"
+            href={returnToGatewayUrl}
+            className="inline-flex min-h-[40px] items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs px-4 py-2 rounded-md transition-colors"
           >
-            Return to Gateway <ArrowUpRight className="w-3.5 h-3.5" />
+            Return to Gateway <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
           </a>
         </div>
       </div>
@@ -210,7 +245,10 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col selection:bg-emerald-500 selection:text-zinc-950">
+    <div
+      data-scrollable="true"
+      className="h-full overflow-y-auto bg-zinc-950 text-zinc-100 flex flex-col selection:bg-emerald-500 selection:text-zinc-950"
+    >
       {/* Top Sovereign Navigation Header */}
       <header className="border-b border-zinc-800/80 px-6 py-4 flex items-center justify-between bg-zinc-900/40 backdrop-blur-md sticky top-0 z-50">
         <div className="flex items-center gap-3">
@@ -266,26 +304,26 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
               />
             </div>
           )}
-          <h2 className="text-4xl font-extrabold tracking-tight text-white mb-4">
+          <h1 className="text-4xl font-extrabold tracking-tight text-white mb-4">
             Welcome to @{handle}'s Digital Domain
-          </h2>
-          <p className="text-zinc-400 text-sm leading-relaxed">
-            An independent autonomous node powered by Portals OS and intelligent micro-utilities. Operating securely on the itsyouonline.com network.
+          </h1>
+          <p className="text-zinc-300 text-sm leading-relaxed">
+            {profile?.bio || 'An independent autonomous node powered by Portals OS and intelligent micro-utilities. Operating securely on the itsyouonline.com network.'}
           </p>
         </section>
 
         {/* Public Applets & Artifacts Showcase */}
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-zinc-800 pb-3">
-            <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-emerald-500" /> Published Public Applets ({widgets.length})
-            </h3>
-            <span className="text-xs text-zinc-600 font-mono">Read-Only View</span>
+            <h2 className="text-xs font-mono uppercase tracking-wider text-zinc-300 flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-emerald-400" aria-hidden="true" /> Published Public Applets ({widgets.length})
+            </h2>
+            <span className="text-xs text-zinc-300 font-mono">Read-Only View</span>
           </div>
 
           {widgets.length === 0 ? (
             <div className="text-center py-16 border border-dashed border-zinc-800/80 rounded-xl bg-zinc-900/20">
-              <p className="text-zinc-500 text-xs font-mono">No public applets published to this node yet.</p>
+              <p className="text-zinc-300 text-xs font-mono">No public applets published to this node yet.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -294,16 +332,17 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
                 return (
                   <div 
                     key={widget.id}
+                    data-atom-container="true"
                     className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-5 hover:border-zinc-700 transition-all flex flex-col justify-between shadow-lg"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <h4 className="font-semibold text-sm text-zinc-200 truncate">{widget.title}</h4>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
+                        <h3 className="font-semibold text-sm text-zinc-100 truncate">{widget.title}</h3>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
                           Published
                         </span>
                       </div>
-                      <p className="text-xs text-zinc-500 font-mono mb-3">
+                      <p className="text-xs text-zinc-300 font-mono mb-3">
                         {widget.content?.type || 'REACT_WIDGET'} • ID: {widget.id.slice(0, 8)}
                       </p>
                       <div className="h-56 w-full rounded-lg overflow-hidden border border-zinc-800/90 bg-zinc-950/90">
@@ -315,9 +354,9 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
                         />
                       </div>
                     </div>
-                    <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400 font-mono">
-                      <span className="text-emerald-500/80">● Live</span>
-                      <span className="text-zinc-500">{new Date(widget.updatedAt).toLocaleDateString()}</span>
+                    <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-300 font-mono">
+                      <span className="text-emerald-400">● Live</span>
+                      <span className="text-zinc-300">{new Date(widget.updatedAt).toLocaleDateString()}</span>
                     </div>
                   </div>
                 );
@@ -328,7 +367,7 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
       </div>
 
       {/* Footer */}
-      <footer className="border-t border-zinc-800/80 py-6 text-center text-xs text-zinc-400 font-mono bg-zinc-950">
+      <footer className="border-t border-zinc-800/80 py-6 text-center text-xs text-zinc-300 font-mono bg-zinc-950">
         Powered by Portals OS • Secure Sovereign Architecture
       </footer>
 
@@ -337,13 +376,11 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
         onClose={() => setIsRegistryOpen(false)}
       />
 
-      <div data-atom-id="public-youniverse-bridge">
-        <SovereignBridgeOrb
-          currentHandle={profile?.handle || handle}
-          ownerHomeverse={ownerHomeverse}
-          onOpenOwnerLogin={onOpenLoginModal}
-        />
-      </div>
+      <SovereignBridgeOrb
+        currentHandle={profile?.handle || handle}
+        ownerHomeverse={ownerHomeverse}
+        onOpenOwnerLogin={onOpenLoginModal}
+      />
     </div>
   );
 }

@@ -259,52 +259,58 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
           </div>
 
           {/* Mode Selector Tabs */}
-          <div className="flex p-1 bg-zinc-950/60 rounded-lg border border-zinc-800/80 mb-5 gap-0.5">
+          <div role="tablist" aria-label="Authentication methods" className="flex p-1 bg-zinc-950/60 rounded-lg border border-zinc-800/80 mb-5 gap-0.5">
             <button
               type="button"
+              role="tab"
+              aria-selected={authMode === 'password'}
               onClick={() => { setAuthMode('password'); resetMessages(); }}
-              className={`flex-1 py-1.5 text-xs font-mono rounded-md transition-colors flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 min-h-[36px] text-xs font-mono rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                 authMode === 'password'
                   ? 'bg-zinc-800 text-white font-medium shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  : 'text-zinc-300 hover:text-white'
               }`}
             >
-              <Key className="w-3.5 h-3.5" /> Sign In
+              <Key className="w-3.5 h-3.5" aria-hidden="true" /> Sign In
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={authMode === 'enroll'}
               onClick={() => { setAuthMode('enroll'); resetMessages(); }}
-              className={`flex-1 py-1.5 text-xs font-mono rounded-md transition-colors flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 min-h-[36px] text-xs font-mono rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                 authMode === 'enroll'
                   ? 'bg-zinc-800 text-white font-medium shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  : 'text-zinc-300 hover:text-white'
               }`}
             >
-              <UserPlus className="w-3.5 h-3.5" /> First Time
+              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" /> First Time
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={authMode === 'passkey'}
               onClick={() => { setAuthMode('passkey'); resetMessages(); }}
-              className={`flex-1 py-1.5 text-xs font-mono rounded-md transition-colors flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 min-h-[36px] text-xs font-mono rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                 authMode === 'passkey'
                   ? 'bg-zinc-800 text-white font-medium shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  : 'text-zinc-300 hover:text-white'
               }`}
             >
-              <Fingerprint className="w-3.5 h-3.5" /> Passkey
+              <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" /> Passkey
             </button>
           </div>
 
           {/* Status Notifications */}
           {errorMessage && (
-            <div role="alert" aria-live="assertive" className="mb-4 p-3 rounded-lg bg-amber-950/60 border border-amber-400/40 text-amber-200 text-xs font-mono leading-relaxed">
+            <div id="owner-login-error" role="alert" aria-live="assertive" className="mb-4 p-3 rounded-lg bg-amber-950/75 border border-amber-400/50 text-amber-100 text-xs font-mono leading-relaxed">
               {errorMessage}
             </div>
           )}
 
           {successMessage && (
-            <div role="status" aria-live="polite" className="mb-4 p-3 rounded-lg bg-emerald-950/60 border border-emerald-400/40 text-emerald-200 text-xs font-mono leading-relaxed flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300 mt-0.5" />
+            <div role="status" aria-live="polite" className="mb-4 p-3 rounded-lg bg-emerald-950/70 border border-emerald-400/40 text-emerald-100 text-xs font-mono leading-relaxed flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300 mt-0.5" aria-hidden="true" />
               <span>{successMessage}</span>
             </div>
           )}
@@ -313,11 +319,11 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
           {authMode === 'password' ? (
             <form onSubmit={handlePasswordSignIn} className="space-y-4">
               <div>
-                <label htmlFor="owner-login-email" className="block text-xs font-mono text-zinc-300 mb-1.5">
+                <label htmlFor="owner-login-email" className="block text-xs font-mono text-zinc-200 mb-1.5">
                   Owner Email Address
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" aria-hidden="true" />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-300" aria-hidden="true" />
                   <input
                     id="owner-login-email"
                     type="email"
@@ -326,14 +332,16 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                     placeholder="you@domain.com"
                     required
                     aria-invalid={Boolean(errorMessage)}
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
+                    aria-errormessage={errorMessage ? "owner-login-error" : undefined}
+                    aria-describedby={errorMessage ? "owner-login-error" : undefined}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-400 outline-none transition-all font-mono"
                   />
                 </div>
               </div>
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label htmlFor="owner-login-password" className="text-xs font-mono text-zinc-300">
+                  <label htmlFor="owner-login-password" className="text-xs font-mono text-zinc-200">
                     Account Password
                   </label>
                   <button
@@ -345,7 +353,7 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                   </button>
                 </div>
                 <div className="relative">
-                  <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" aria-hidden="true" />
+                  <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-300" aria-hidden="true" />
                   <input
                     id="owner-login-password"
                     type="password"
@@ -354,7 +362,9 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                     placeholder="••••••••••••"
                     required
                     aria-invalid={Boolean(errorMessage)}
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
+                    aria-errormessage={errorMessage ? "owner-login-error" : undefined}
+                    aria-describedby={errorMessage ? "owner-login-error" : undefined}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-400 outline-none transition-all font-mono"
                   />
                 </div>
               </div>
@@ -362,7 +372,7 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 disabled:opacity-50 text-white text-xs font-mono font-medium rounded-lg transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50"
+                className="w-full min-h-[42px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 disabled:bg-emerald-950 disabled:text-emerald-200 text-white text-xs font-mono font-semibold rounded-lg transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 cursor-pointer"
               >
                 {loading ? (
                   <>
@@ -473,10 +483,10 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                 <Fingerprint className="w-8 h-8" />
               </div>
               <div>
-                <p className="text-xs font-mono text-zinc-300">
+                <p className="text-xs font-mono text-zinc-200">
                   Passwordless Biometric or Security Key Sign-In
                 </p>
-                <p className="text-[11px] font-mono text-zinc-500 mt-1">
+                <p className="text-[11px] font-mono text-zinc-300 mt-1">
                   Authenticate instantly using Touch ID, Face ID, Windows Hello, or YubiKey.
                 </p>
               </div>
@@ -485,7 +495,7 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                 type="button"
                 onClick={handlePasskeySignIn}
                 disabled={loading}
-                className="w-full py-2.5 px-4 bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 disabled:opacity-50 text-white text-xs font-mono font-medium rounded-lg transition-all flex items-center justify-center gap-2 shadow-lg shadow-cyan-950/50"
+                className="w-full min-h-[42px] py-2.5 px-4 bg-cyan-700 hover:bg-cyan-600 active:bg-cyan-800 disabled:bg-cyan-950 disabled:text-cyan-200 text-white text-xs font-mono font-semibold rounded-lg transition-all flex items-center justify-center gap-2 shadow-lg shadow-cyan-950/50 cursor-pointer"
               >
                 {loading ? (
                   <>
@@ -516,7 +526,8 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
                     placeholder="you@domain.com"
                     required
                     aria-invalid={Boolean(errorMessage)}
-                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all font-mono"
+                    aria-errormessage={errorMessage ? "owner-login-error" : undefined}
+                    className="w-full pl-10 pr-4 py-2 bg-zinc-950/80 border border-zinc-700 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 rounded-lg text-sm text-zinc-100 placeholder-zinc-400 outline-none transition-all font-mono"
                   />
                 </div>
               </div>
@@ -524,7 +535,7 @@ export const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 disabled:opacity-50 text-white text-xs font-mono font-medium rounded-lg transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50"
+                className="w-full min-h-[42px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 disabled:bg-emerald-950 disabled:text-emerald-200 text-white text-xs font-mono font-semibold rounded-lg transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 cursor-pointer"
               >
                 {loading ? (
                   <>

@@ -9,6 +9,13 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
+/** Module-level LIFO dialog stack so Escape and Tab only apply to the topmost dialog. */
+const activeDialogStack: symbol[] = [];
+
+export function getActiveDialogStackDepth(): number {
+  return activeDialogStack.length;
+}
+
 export interface UseAccessibleDialogOptions {
   isOpen: boolean;
   containerRef: RefObject<HTMLElement | null>;
@@ -46,12 +53,16 @@ export function useAccessibleDialog({
   useEffect(() => {
     if (!isOpen) return;
 
+    const dialogToken = Symbol('accessible-dialog');
+    activeDialogStack.push(dialogToken);
+
     const previouslyFocused =
       restoreFocus && document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
 
     const focusTimer = window.setTimeout(() => {
+      if (activeDialogStack[activeDialogStack.length - 1] !== dialogToken) return;
       const container = containerRef.current;
       if (!container) return;
 
@@ -73,8 +84,14 @@ export function useAccessibleDialog({
     }, 10);
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Strict LIFO gate: only the topmost open dialog handles Escape or Tab trapping.
+      if (activeDialogStack[activeDialogStack.length - 1] !== dialogToken) {
+        return;
+      }
+
       if (event.key === 'Escape' && onCloseRef.current) {
-        event.stopPropagation();
+        event.preventDefault();
+        event.stopImmediatePropagation();
         onCloseRef.current();
         return;
       }
@@ -107,6 +124,10 @@ export function useAccessibleDialog({
     window.addEventListener('keydown', handleKeyDown, true);
 
     return () => {
+      const idx = activeDialogStack.lastIndexOf(dialogToken);
+      if (idx !== -1) {
+        activeDialogStack.splice(idx, 1);
+      }
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', handleKeyDown, true);
       if (restoreFocus) {

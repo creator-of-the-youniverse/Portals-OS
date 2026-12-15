@@ -25,6 +25,7 @@ export interface CommentaryDecision {
 export interface AtomCommentaryControllerOptions {
   minIntervalMs?: number;
   sameElementCooldownMs?: number;
+  focusMinIntervalMs?: number;
 }
 
 const PASSIVE_KINDS: Record<AtomInteractionKind, boolean> = {
@@ -42,6 +43,7 @@ export function createAtomCommentaryController(
 ) {
   const baseMinInterval = options.minIntervalMs ?? 1800;
   const baseSameElementCooldown = options.sameElementCooldownMs ?? 9000;
+  const focusMinInterval = options.focusMinIntervalMs ?? 150;
 
   let lastSpokenAt = -1;
   let lastElementKey = '';
@@ -49,7 +51,11 @@ export function createAtomCommentaryController(
   let lastStateSignature = '';
   const history = new Map<string, { at: number; signature: string; kind: AtomInteractionKind }>();
 
-  function getMinInterval(frequency: AtomCommentaryFrequency): number {
+  function getMinInterval(frequency: AtomCommentaryFrequency, kind: AtomInteractionKind): number {
+    // Exempt intentional keyboard focus transitions between distinct controls from long hover cooldowns.
+    if (kind === 'focus' || kind === 'active') {
+      return focusMinInterval;
+    }
     if (frequency === 'minimal') return Math.max(baseMinInterval, 4200);
     if (frequency === 'detailed') return Math.min(baseMinInterval, 900);
     return baseMinInterval;
@@ -59,12 +65,10 @@ export function createAtomCommentaryController(
     const now = input.now ?? Date.now();
     const { elementKey, kind, stateSignature, frequency } = input;
 
-    // In minimal mode, suppress passive hover and proximity chatter.
     if (frequency === 'minimal' && PASSIVE_KINDS[kind]) {
       return { speak: false, reason: 'filtered-frequency' };
     }
 
-    // Immediate identical duplicate check across consecutive beats.
     if (
       elementKey === lastElementKey &&
       stateSignature === lastStateSignature &&
@@ -79,14 +83,25 @@ export function createAtomCommentaryController(
       prevForElement.signature === stateSignature &&
       kind !== 'error' &&
       kind !== 'complete' &&
+      kind !== 'focus' &&
       now - prevForElement.at < baseSameElementCooldown
     ) {
       return { speak: false, reason: 'duplicate' };
     }
 
-    // Errors and user-requested explanations/completions bypass global throttle when state changed.
+    // Also dedupe rapid identical focus repeats if state didn't change and it was just spoken.
+    if (
+      kind === 'focus' &&
+      elementKey === lastElementKey &&
+      stateSignature === lastStateSignature &&
+      lastSpokenAt >= 0 &&
+      now - lastSpokenAt < baseSameElementCooldown
+    ) {
+      return { speak: false, reason: 'duplicate' };
+    }
+
     const isHighPriority = kind === 'error' || kind === 'introduction' || kind === 'complete';
-    const minInterval = getMinInterval(frequency);
+    const minInterval = getMinInterval(frequency, kind);
     if (!isHighPriority && lastSpokenAt >= 0 && now - lastSpokenAt < minInterval) {
       return { speak: false, reason: 'cooldown' };
     }

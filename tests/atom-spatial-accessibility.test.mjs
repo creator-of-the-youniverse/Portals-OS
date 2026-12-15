@@ -156,16 +156,38 @@ test("5. createAtomCommentaryController deduplicates, throttles passive chatter,
     "duplicate",
   );
 
-  // Different element within cooldown is suppressed for hover/focus...
+  // Hover on a different element within 1800ms cooldown is suppressed
+  assert.equal(
+    ctrl.shouldSpeak({
+      elementKey: "gateway-founding-link",
+      kind: "hover",
+      stateSignature: "gateway-founding-link|d:0|b:0|e:",
+      frequency: "balanced",
+      now: 2600,
+    }).reason,
+    "cooldown",
+  );
+
+  // Keyboard focus on a different element within 150ms debounce is throttled, but >150ms is allowed
   assert.equal(
     ctrl.shouldSpeak({
       elementKey: "gateway-founding-link",
       kind: "focus",
       stateSignature: "gateway-founding-link|d:0|b:0|e:",
       frequency: "balanced",
-      now: 2600,
+      now: 2080,
     }).reason,
     "cooldown",
+  );
+  assert.equal(
+    ctrl.shouldSpeak({
+      elementKey: "gateway-founding-link",
+      kind: "focus",
+      stateSignature: "gateway-founding-link|d:0|b:0|e:",
+      frequency: "balanced",
+      now: 2250,
+    }).reason,
+    "allowed",
   );
 
   // ...while validation errors are prioritized immediately
@@ -236,4 +258,78 @@ test("7. Static accessibility & single-speech-box source invariants hold across 
   assert.match(appSource, /<AtomAccessibilityControls/);
   assert.match(appSource, /className="skip-to-main"/);
   assert.match(appSource, /<main id="main-content"/);
+});
+
+test("8. Regression guards: restored ATOM identity, dialog LIFO stack, landmark separation, and focus exemptions", () => {
+  const flowingSource = fs.readFileSync(
+    path.join(rootDir, "components", "FlowingLight.tsx"),
+    "utf8",
+  );
+  assert.match(flowingSource, /mixBlendMode:\s*'difference'/);
+  assert.match(flowingSource, /visualOnly\s*=\s*false/);
+  assert.match(flowingSource, /MessageSquareText/);
+  assert.match(flowingSource, /min-w-\[32px\]/);
+  assert.doesNotMatch(flowingSource, /ctx\.shadowBlur/);
+  assert.doesNotMatch(flowingSource, /!el\.validity\.valid/);
+
+  const dialogHookSource = fs.readFileSync(
+    path.join(rootDir, "hooks", "useAccessibleDialog.ts"),
+    "utf8",
+  );
+  assert.match(dialogHookSource, /activeDialogStack/);
+  assert.match(dialogHookSource, /stopImmediatePropagation/);
+
+  const menuSource = fs.readFileSync(
+    path.join(rootDir, "components", "landing", "StarfieldContextMenu.tsx"),
+    "utf8",
+  );
+  assert.match(menuSource, /useAccessibleDialog/);
+
+  const tourSource = fs.readFileSync(
+    path.join(rootDir, "components", "gateway", "AtomOnboardingTour.tsx"),
+    "utf8",
+  );
+  assert.match(tourSource, /wasTourActiveRef/);
+  assert.doesNotMatch(tourSource, /double-tap confirms/);
+
+  const publicSource = fs.readFileSync(
+    path.join(rootDir, "components", "PublicYouniverse.tsx"),
+    "utf8",
+  );
+  assert.match(publicSource, /overflow-y-auto/);
+  assert.doesNotMatch(publicSource, /<div data-atom-id="public-youniverse-bridge">/);
+
+  const bridgeSource = fs.readFileSync(
+    path.join(rootDir, "components", "SovereignBridgeOrb.tsx"),
+    "utf8",
+  );
+  assert.match(bridgeSource, /data-atom-id="public-youniverse-bridge"/);
+
+  const loginModalSource = fs.readFileSync(
+    path.join(rootDir, "components", "gateway", "OwnerLoginModal.tsx"),
+    "utf8",
+  );
+  assert.match(loginModalSource, /bg-emerald-700/);
+  assert.match(loginModalSource, /bg-cyan-700/);
+  assert.match(loginModalSource, /aria-errormessage/);
+
+  const ctrl = createAtomCommentaryController({ minIntervalMs: 1800, sameElementCooldownMs: 9000 });
+  const a = {
+    elementKey: "gateway-at-line",
+    kind: "focus",
+    stateSignature: "gateway-at-line|d:0|b:0|e:",
+    frequency: "balanced",
+    now: 1000,
+  };
+  assert.equal(ctrl.shouldSpeak(a).speak, true);
+  ctrl.markSpoken(a);
+  // Distinct element focused 300ms later is NOT blocked by 1800ms hover cooldown.
+  const b = {
+    elementKey: "starfield-explorer-btn",
+    kind: "focus",
+    stateSignature: "starfield-explorer-btn|d:0|b:0|e:",
+    frequency: "balanced",
+    now: 1300,
+  };
+  assert.equal(ctrl.shouldSpeak(b).speak, true);
 });
