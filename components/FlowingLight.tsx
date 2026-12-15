@@ -717,11 +717,20 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       observedScope = nextScope;
       if (!nextScope) return;
       stateObserver = new MutationObserver(() => {
-        const currentEl = activeElementRef.current;
-        if (!currentEl || !document.contains(currentEl)) return;
         const alertText = nextScope.querySelector('[role="alert"]')?.textContent?.trim();
-        if (alertText || currentEl.getAttribute('aria-invalid') === 'true' || currentEl.getAttribute('aria-busy') === 'true') {
-          evaluateElement(currentEl, alertText ? 'error' : 'active');
+        const invalidField = nextScope.querySelector<HTMLElement>('[aria-invalid="true"]');
+        const targetEl =
+          (alertText && invalidField && document.contains(invalidField) ? invalidField : null) ||
+          activeElementRef.current;
+        if (!targetEl || !document.contains(targetEl)) return;
+        if (alertText) {
+          commentaryCtrlRef.current.reset();
+          evaluateElement(targetEl, 'error', true);
+        } else if (
+          targetEl.getAttribute('aria-invalid') === 'true' ||
+          targetEl.getAttribute('aria-busy') === 'true'
+        ) {
+          evaluateElement(targetEl, 'active');
         }
       });
       stateObserver.observe(nextScope, {

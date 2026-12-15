@@ -10,7 +10,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import SubdomainAvailability from "./SubdomainAvailability";
 import { normalizeHandle, isValidHandle } from "../../types/onboarding";
 import { checkHandleAvailability } from "../../services/identityService";
@@ -49,6 +49,7 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
 
   const handleRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (typeof demoHandleValue === "string") {
@@ -60,9 +61,12 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
 
   const handleAtSymbolPointerDown = useCallback(
     (_e: React.PointerEvent<HTMLSpanElement>) => {
-      handleRef.current?.focus();
+      if (compactMobile && !isMobileExpanded) {
+        onExpandMobile?.();
+      }
+      setTimeout(() => handleRef.current?.focus(), 20);
     },
-    []
+    [compactMobile, isMobileExpanded, onExpandMobile]
   );
 
   // Guarded auto-focus on @ line only if focus has not already moved (never hijack Skip-to-Main)
@@ -190,17 +194,30 @@ const AtLineGateway: React.FC<AtLineGatewayProps> = ({
               data-starfield-gesture="true"
               onPointerDown={handleAtSymbolPointerDown}
               className="text-white/60 select-none mr-2 pointer-events-auto cursor-pointer relative z-20 px-1 py-1"
-              animate={{
-                opacity: handleInput.length > 0 ? 1 : [0.4, 0.8, 0.4],
-                textShadow: handleInput.length > 0
-                  ? "0 0 8px rgba(255,255,255,0.3)"
-                  : ["0 0 4px rgba(255,255,255,0.1)", "0 0 15px rgba(255,255,255,0.5)", "0 0 4px rgba(255,255,255,0.1)"],
-              }}
-              transition={{
-                duration: handleInput.length > 0 ? 0.3 : 2.5,
-                repeat: handleInput.length > 0 ? 0 : Infinity,
-                ease: "easeInOut",
-              }}
+              animate={
+                prefersReducedMotion
+                  ? { opacity: handleInput.length > 0 ? 1 : 0.7 }
+                  : {
+                      opacity: handleInput.length > 0 ? 1 : [0.4, 0.8, 0.4],
+                      textShadow:
+                        handleInput.length > 0
+                          ? "0 0 8px rgba(255,255,255,0.3)"
+                          : [
+                              "0 0 4px rgba(255,255,255,0.1)",
+                              "0 0 15px rgba(255,255,255,0.5)",
+                              "0 0 4px rgba(255,255,255,0.1)",
+                            ],
+                    }
+              }
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : {
+                      duration: handleInput.length > 0 ? 0.3 : 2.5,
+                      repeat: handleInput.length > 0 ? 0 : Infinity,
+                      ease: "easeInOut",
+                    }
+              }
             >
               @
             </motion.span>

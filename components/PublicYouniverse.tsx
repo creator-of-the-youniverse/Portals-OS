@@ -256,24 +256,25 @@ export default function PublicYouniverse({ handle, onOpenLoginModal }: PublicYou
             {handle.charAt(0).toUpperCase()}
           </div>
           <div>
-            <h1 className="text-sm font-semibold tracking-tight text-zinc-200">@{profile?.handle || handle}.itsyouonline.com</h1>
-            <p className="text-xs text-zinc-500 font-mono">Sovereign Decentralized Node</p>
+            <p className="text-sm font-semibold tracking-tight text-zinc-100">@{profile?.handle || handle}.itsyouonline.com</p>
+            <p className="text-xs text-zinc-300 font-mono">Sovereign Decentralized Node</p>
           </div>
         </div>
 
         <div className="flex items-center gap-4">
           <a 
             href="https://itsyouonline.com" 
-            className="text-xs text-zinc-400 hover:text-zinc-200 flex items-center gap-1.5 transition-colors font-mono"
+            className="text-xs text-zinc-300 hover:text-white flex items-center gap-1.5 transition-colors font-mono"
           >
-            <Globe className="w-3.5 h-3.5 text-zinc-500" />
+            <Globe className="w-3.5 h-3.5 text-zinc-300" aria-hidden="true" />
             Gateway
           </a>
           <button
+            type="button"
             onClick={onOpenLoginModal}
-            className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3.5 py-1.5 rounded-md border border-zinc-700 flex items-center gap-1.5 transition-all font-mono shadow-sm"
+            className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-100 px-3.5 py-1.5 rounded-md border border-zinc-600 flex items-center gap-1.5 transition-all font-mono shadow-sm cursor-pointer"
           >
-            <Lock className="w-3 h-3 text-emerald-400" />
+            <Lock className="w-3 h-3 text-emerald-400" aria-hidden="true" />
             Owner Access
           </button>
         </div>
