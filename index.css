@@ -193,6 +193,22 @@
     0 0 24px rgba(34, 211, 238, 0.16);
 }
 
+.atom-speech-box {
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+
+.atom-speech-box[data-phase="visible"] {
+  opacity: 1;
+  transition: opacity 160ms ease-out;
+}
+
+.atom-speech-box[data-phase="exiting"] {
+  opacity: 0;
+  transition: opacity 200ms ease-in;
+  pointer-events: none !important;
+}
+
 /* Respect OS reduced-motion and ATOM reduced-motion preference */
 @media (prefers-reduced-motion: reduce) {
   *,

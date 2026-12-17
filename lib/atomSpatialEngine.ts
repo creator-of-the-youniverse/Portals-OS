@@ -25,6 +25,8 @@ export interface SpeechBoxPlacementInput {
   preferredSide?: EdgeSide;
   gap?: number;
   viewportMargin?: number;
+  hysteresisMargin?: number;
+  fitTolerancePx?: number;
 }
 
 export interface SpeechBoxPlacementResult {
@@ -32,6 +34,37 @@ export interface SpeechBoxPlacementResult {
   y: number;
   placement: EdgeSide;
   pointerOffset: Point;
+  currentSideValid: boolean;
+  previousSideForcedOut: boolean;
+}
+
+export interface SpeechBoxMotionState {
+  x: number;
+  y: number;
+  placement: EdgeSide;
+  lastSideSwitchAt: number;
+  initialized: boolean;
+}
+
+export interface SpeechBoxStepInput {
+  state: SpeechBoxMotionState;
+  atomPos: Point;
+  boxSize: Size;
+  viewport: Size;
+  obstacleRects?: Rect[];
+  gap?: number;
+  viewportMargin?: number;
+  now: number;
+  reducedMotion?: boolean;
+  sideSwitchCooldownMs?: number;
+  positionDeadbandPx?: number;
+  followLerp?: number;
+  sideFlipLerp?: number;
+}
+
+export interface SpeechBoxStepResult {
+  state: SpeechBoxMotionState;
+  changed: boolean;
 }
 
 export interface EdgeMagnetInput {
@@ -78,6 +111,90 @@ export function isPointInsideRect(point: Point, rect: Rect, padding = 0): boolea
   );
 }
 
+interface EvaluatedSpeechCandidate {
+  side: EdgeSide;
+  x: number;
+  y: number;
+  clampDrift: number;
+  atomOverlap: number;
+  obstacleOverlap: number;
+  rawScore: number;
+  pointerOffset: Point;
+}
+
+function evaluateSpeechCandidates(input: {
+  atomPos: Point;
+  boxSize: Size;
+  viewport: Size;
+  obstacleRects: Rect[];
+  gap: number;
+  viewportMargin: number;
+}): EvaluatedSpeechCandidate[] {
+  const { atomPos, boxSize, viewport, obstacleRects, gap, viewportMargin } = input;
+  const boxWidth = Math.min(boxSize.width, Math.max(180, viewport.width - viewportMargin * 2));
+  const boxHeight = Math.min(boxSize.height, Math.max(80, viewport.height - viewportMargin * 2));
+  const maxX = Math.max(viewportMargin, viewport.width - boxWidth - viewportMargin);
+  const maxY = Math.max(viewportMargin, viewport.height - boxHeight - viewportMargin);
+
+  const rawSides: Array<{ side: EdgeSide; rawX: number; rawY: number }> = [
+    { side: 'right', rawX: atomPos.x + gap, rawY: atomPos.y - boxHeight / 2 },
+    { side: 'left', rawX: atomPos.x - boxWidth - gap, rawY: atomPos.y - boxHeight / 2 },
+    { side: 'bottom', rawX: atomPos.x - boxWidth / 2, rawY: atomPos.y + gap },
+    { side: 'top', rawX: atomPos.x - boxWidth / 2, rawY: atomPos.y - boxHeight - gap },
+  ];
+
+  const defaultOrder: EdgeSide[] =
+    atomPos.x > viewport.width * 0.56
+      ? ['left', 'bottom', 'top', 'right']
+      : ['right', 'bottom', 'top', 'left'];
+
+  const atomCoreRect: Rect = {
+    left: atomPos.x - 22,
+    top: atomPos.y - 22,
+    width: 44,
+    height: 44,
+  };
+
+  return rawSides.map((candidate) => {
+    const x = clampNumber(candidate.rawX, viewportMargin, maxX);
+    const y = clampNumber(candidate.rawY, viewportMargin, maxY);
+    const candidateRect: Rect = { left: x, top: y, width: boxWidth, height: boxHeight };
+    const clampDrift = Math.abs(x - candidate.rawX) + Math.abs(y - candidate.rawY);
+    const atomOverlap = computeRectOverlapArea(candidateRect, atomCoreRect);
+
+    let obstacleOverlap = 0;
+    for (const obstacle of obstacleRects) {
+      obstacleOverlap += computeRectOverlapArea(candidateRect, obstacle);
+    }
+
+    const centerDistance = Math.hypot(
+      x + boxWidth / 2 - atomPos.x,
+      y + boxHeight / 2 - atomPos.y,
+    );
+    const orderIndex = defaultOrder.indexOf(candidate.side);
+    const rawScore =
+      atomOverlap * 45 +
+      obstacleOverlap * 20 +
+      clampDrift * 6 +
+      centerDistance * 0.35 +
+      orderIndex * 28;
+
+    return {
+      side: candidate.side,
+      x,
+      y,
+      clampDrift,
+      atomOverlap,
+      obstacleOverlap,
+      rawScore,
+      pointerOffset: {
+        x: clampNumber(atomPos.x - x, 16, boxWidth - 16),
+        y: clampNumber(atomPos.y - y, 16, boxHeight - 16),
+      },
+    };
+  });
+}
+
 export function computeSpeechBoxPlacement(
   input: SpeechBoxPlacementInput,
 ): SpeechBoxPlacementResult {
@@ -89,115 +206,184 @@ export function computeSpeechBoxPlacement(
     preferredSide,
     gap = 26,
     viewportMargin = 12,
+    hysteresisMargin = 160,
+    fitTolerancePx = 18,
   } = input;
 
-  const boxWidth = Math.min(boxSize.width, Math.max(180, viewport.width - viewportMargin * 2));
-  const boxHeight = Math.min(boxSize.height, Math.max(80, viewport.height - viewportMargin * 2));
+  const candidates = evaluateSpeechCandidates({
+    atomPos,
+    boxSize,
+    viewport,
+    obstacleRects,
+    gap,
+    viewportMargin,
+  });
 
-  const maxX = Math.max(viewportMargin, viewport.width - boxWidth - viewportMargin);
-  const maxY = Math.max(viewportMargin, viewport.height - boxHeight - viewportMargin);
-
-  const candidates: Array<{ side: EdgeSide; rawX: number; rawY: number }> = [
-    {
-      side: 'right',
-      rawX: atomPos.x + gap,
-      rawY: atomPos.y - boxHeight / 2,
-    },
-    {
-      side: 'left',
-      rawX: atomPos.x - boxWidth - gap,
-      rawY: atomPos.y - boxHeight / 2,
-    },
-    {
-      side: 'bottom',
-      rawX: atomPos.x - boxWidth / 2,
-      rawY: atomPos.y + gap,
-    },
-    {
-      side: 'top',
-      rawX: atomPos.x - boxWidth / 2,
-      rawY: atomPos.y - boxHeight - gap,
-    },
-  ];
-
-  // Auto-bias default horizontal order toward the side with more free viewport space.
-  const defaultOrder: EdgeSide[] =
-    atomPos.x > viewport.width * 0.56
-      ? ['left', 'bottom', 'top', 'right']
-      : ['right', 'bottom', 'top', 'left'];
-
-  let bestResult: SpeechBoxPlacementResult | null = null;
-  let bestScore = Number.POSITIVE_INFINITY;
-
-  for (const candidate of candidates) {
-    const x = clampNumber(candidate.rawX, viewportMargin, maxX);
-    const y = clampNumber(candidate.rawY, viewportMargin, maxY);
-
-    const candidateRect: Rect = { left: x, top: y, width: boxWidth, height: boxHeight };
-
-    // Penalize clipping displacement needed to fit in viewport.
-    const clampDrift =
-      Math.abs(x - candidate.rawX) + Math.abs(y - candidate.rawY);
-
-    // Penalize overlapping ATOM's core orb (48x48 zone around atomPos).
-    const atomCoreRect: Rect = {
-      left: atomPos.x - 22,
-      top: atomPos.y - 22,
-      width: 44,
-      height: 44,
-    };
-    const atomOverlap = computeRectOverlapArea(candidateRect, atomCoreRect);
-
-    // Penalize overlapping active UI obstacles.
-    let obstacleOverlap = 0;
-    for (const obstacle of obstacleRects) {
-      obstacleOverlap += computeRectOverlapArea(candidateRect, obstacle);
-    }
-
-    const orderIndex =
-      candidate.side === preferredSide
-        ? 0
-        : defaultOrder.indexOf(candidate.side) + 1;
-
-    const boxCenterX = x + boxWidth / 2;
-    const boxCenterY = y + boxHeight / 2;
-    const centerDistance = Math.hypot(boxCenterX - atomPos.x, boxCenterY - atomPos.y);
-
-    const score =
-      atomOverlap * 40 +
-      obstacleOverlap * 18 +
-      clampDrift * 6 +
-      centerDistance * 0.35 +
-      orderIndex * 24;
-
-    if (score < bestScore) {
-      bestScore = score;
-      bestResult = {
-        x,
-        y,
-        placement: candidate.side,
-        pointerOffset: {
-          x: clampNumber(atomPos.x - x, 16, boxWidth - 16),
-          y: clampNumber(atomPos.y - y, 16, boxHeight - 16),
-        },
-      };
+  let bestCandidate = candidates[0];
+  for (const c of candidates) {
+    if (c.rawScore < bestCandidate.rawScore) {
+      bestCandidate = c;
     }
   }
 
-  if (bestResult) {
-    return bestResult;
+  const preferredCandidate = preferredSide
+    ? candidates.find((c) => c.side === preferredSide)
+    : undefined;
+
+  const isSideValid = (c: EvaluatedSpeechCandidate) =>
+    c.atomOverlap === 0 && c.obstacleOverlap === 0 && c.clampDrift <= fitTolerancePx;
+
+  let chosen = bestCandidate;
+  let previousSideForcedOut = false;
+
+  if (preferredCandidate) {
+    const preferredValid = isSideValid(preferredCandidate);
+    previousSideForcedOut =
+      preferredCandidate.atomOverlap > 0 ||
+      preferredCandidate.obstacleOverlap > 0 ||
+      preferredCandidate.clampDrift > fitTolerancePx + 14;
+
+    if (preferredValid) {
+      chosen = preferredCandidate;
+      previousSideForcedOut = false;
+    } else if (
+      !previousSideForcedOut &&
+      bestCandidate.rawScore + hysteresisMargin >= preferredCandidate.rawScore
+    ) {
+      chosen = preferredCandidate;
+    }
   }
 
-  const fallbackX = clampNumber(atomPos.x + gap, viewportMargin, maxX);
-  const fallbackY = clampNumber(atomPos.y - boxHeight / 2, viewportMargin, maxY);
   return {
-    x: fallbackX,
-    y: fallbackY,
-    placement: 'right',
-    pointerOffset: {
-      x: clampNumber(atomPos.x - fallbackX, 16, boxWidth - 16),
-      y: clampNumber(atomPos.y - fallbackY, 16, boxHeight - 16),
+    x: chosen.x,
+    y: chosen.y,
+    placement: chosen.side,
+    pointerOffset: chosen.pointerOffset,
+    currentSideValid: isSideValid(chosen),
+    previousSideForcedOut,
+  };
+}
+
+export function createInitialSpeechBoxMotionState(
+  initialSide: EdgeSide = 'right',
+): SpeechBoxMotionState {
+  return {
+    x: 0,
+    y: 0,
+    placement: initialSide,
+    lastSideSwitchAt: 0,
+    initialized: false,
+  };
+}
+
+export function stepSpeechBoxPosition(input: SpeechBoxStepInput): SpeechBoxStepResult {
+  const {
+    state,
+    atomPos,
+    boxSize,
+    viewport,
+    obstacleRects = [],
+    gap = 28,
+    viewportMargin = 12,
+    now,
+    reducedMotion = false,
+    sideSwitchCooldownMs = 450,
+    positionDeadbandPx = 3,
+    followLerp = 0.16,
+    sideFlipLerp = 0.14,
+  } = input;
+
+  if (!state.initialized) {
+    const initial = computeSpeechBoxPlacement({
+      atomPos,
+      boxSize,
+      viewport,
+      obstacleRects,
+      preferredSide: state.placement,
+      gap,
+      viewportMargin,
+    });
+    return {
+      state: {
+        x: initial.x,
+        y: initial.y,
+        placement: initial.placement,
+        lastSideSwitchAt: now,
+        initialized: true,
+      },
+      changed: true,
+    };
+  }
+
+  const placed = computeSpeechBoxPlacement({
+    atomPos,
+    boxSize,
+    viewport,
+    obstacleRects,
+    preferredSide: state.placement,
+    gap,
+    viewportMargin,
+  });
+
+  let nextPlacement = placed.placement;
+  let targetX = placed.x;
+  let targetY = placed.y;
+  let nextLastSwitchAt = state.lastSideSwitchAt;
+
+  if (nextPlacement !== state.placement) {
+    const inCooldown = now - state.lastSideSwitchAt < sideSwitchCooldownMs;
+    if (!placed.previousSideForcedOut && inCooldown) {
+      nextPlacement = state.placement;
+      const held = evaluateSpeechCandidates({
+        atomPos,
+        boxSize,
+        viewport,
+        obstacleRects,
+        gap,
+        viewportMargin,
+      }).find((c) => c.side === state.placement);
+      if (held) {
+        targetX = held.x;
+        targetY = held.y;
+      }
+    } else {
+      nextLastSwitchAt = now;
+    }
+  }
+
+  const switchedSide = nextPlacement !== state.placement;
+  const dist = Math.hypot(targetX - state.x, targetY - state.y);
+
+  if (!switchedSide && dist < positionDeadbandPx) {
+    return { state, changed: false };
+  }
+
+  let nextX: number;
+  let nextY: number;
+
+  if (reducedMotion || dist <= 0.5) {
+    nextX = targetX;
+    nextY = targetY;
+  } else {
+    const lerp = switchedSide ? sideFlipLerp : followLerp;
+    nextX = state.x + (targetX - state.x) * lerp;
+    nextY = state.y + (targetY - state.y) * lerp;
+  }
+
+  const visualChanged =
+    switchedSide ||
+    Math.round(nextX) !== Math.round(state.x) ||
+    Math.round(nextY) !== Math.round(state.y);
+
+  return {
+    state: {
+      x: nextX,
+      y: nextY,
+      placement: nextPlacement,
+      lastSideSwitchAt: nextLastSwitchAt,
+      initialized: true,
     },
+    changed: visualChanged,
   };
 }
 

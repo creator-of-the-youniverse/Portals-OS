@@ -6,12 +6,22 @@ import { fileURLToPath } from "node:url";
 
 import {
   computeSpeechBoxPlacement,
+  createInitialSpeechBoxMotionState,
+  stepSpeechBoxPosition,
   computeEdgeMagnetPosition,
   computeGuidedTargetEdgePosition,
   computeFloatingGravityInfluence,
   computeRectOverlapArea,
   isPointInsideRect,
 } from "../lib/atomSpatialEngine.ts";
+import {
+  ATOM_HOVER_INTENT_MS,
+  ATOM_LEAVE_GRACE_MS,
+  ATOM_FADE_IN_MS,
+  ATOM_FADE_OUT_MS,
+  shouldKeepContextualBubbleVisible,
+  shouldCancelPendingHide,
+} from "../lib/atomSpeechLifecycle.ts";
 import {
   resolveElementContext,
   formatElementExplanation,
@@ -389,4 +399,152 @@ test("9. computeFloatingGravityInfluence applies subtle outer-edge pull without 
   assert.equal(released.influenced, false);
   assert.equal(released.x, baseFloatPos.x);
   assert.equal(released.y, baseFloatPos.y);
+});
+
+test("10. Speech card placement hysteresis & motion stabilizer prevent left-right oscillation", () => {
+  const viewport = { width: 1280, height: 720 };
+  const boxSize = { width: 310, height: 120 };
+  const obstacle = { left: 420, top: 220, width: 320, height: 220 };
+
+  // Simulate ATOM oscillating gently along the right edge of a hovered card over 60 frames.
+  let state = createInitialSpeechBoxMotionState("right");
+  const placements = new Set();
+  for (let i = 0; i < 60; i++) {
+    const atomPos = {
+      x: 766 + Math.cos(i * 0.25) * 14,
+      y: 320 + Math.sin(i * 0.2) * 16,
+    };
+    const step = stepSpeechBoxPosition({
+      state,
+      atomPos,
+      boxSize,
+      viewport,
+      obstacleRects: [obstacle],
+      now: 1000 + i * 16,
+    });
+    state = step.state;
+    placements.add(state.placement);
+  }
+  assert.equal(placements.size, 1, "gentle ATOM floating must not trigger left-right side switches");
+
+  // Sub-deadband micro-movement (<3px) returns changed=false without touching transforms.
+  const settled = stepSpeechBoxPosition({
+    state,
+    atomPos: { x: state.x - 28 + 1.2, y: state.y + boxSize.height / 2 + 1.0 },
+    boxSize,
+    viewport,
+    obstacleRects: [],
+    now: 5000,
+    reducedMotion: true,
+  });
+  const microMove = stepSpeechBoxPosition({
+    state: settled.state,
+    atomPos: { x: settled.state.x - 28 + 0.8, y: settled.state.y + boxSize.height / 2 + 0.8 },
+    boxSize,
+    viewport,
+    obstacleRects: [],
+    now: 5016,
+  });
+  assert.equal(microMove.changed, false);
+
+  // Moving near the right viewport edge forces one clean non-clipping flip to 'left'.
+  const edgeFlip = computeSpeechBoxPlacement({
+    atomPos: { x: 1220, y: 340 },
+    boxSize,
+    viewport,
+    preferredSide: "right",
+    gap: 28,
+    viewportMargin: 12,
+  });
+  assert.equal(edgeFlip.placement, "left");
+  assert.equal(edgeFlip.previousSideForcedOut, true);
+  assert.ok(edgeFlip.x + boxSize.width <= viewport.width - 12);
+
+  // reducedMotion snaps immediately instead of lerping.
+  const snapped = stepSpeechBoxPosition({
+    state: settled.state,
+    atomPos: { x: 220, y: 200 },
+    boxSize,
+    viewport,
+    obstacleRects: [],
+    now: 6000,
+    reducedMotion: true,
+  });
+  const directTarget = computeSpeechBoxPlacement({
+    atomPos: { x: 220, y: 200 },
+    boxSize,
+    viewport,
+    preferredSide: settled.state.placement,
+    gap: 28,
+    viewportMargin: 12,
+  });
+  assert.equal(snapped.state.x, directTarget.x);
+  assert.equal(snapped.state.y, directTarget.y);
+});
+
+test("11. Context-bound speech lifecycle fades out on leave, retains on focus/card engagement, and wires FlowingLight", () => {
+  assert.ok(ATOM_HOVER_INTENT_MS >= 180 && ATOM_HOVER_INTENT_MS <= 300);
+  assert.ok(ATOM_LEAVE_GRACE_MS <= 250 && ATOM_FADE_IN_MS <= 250 && ATOM_FADE_OUT_MS <= 250);
+
+  // Hover stays alive while hovered, fades out once pointer leaves and element isn't focused.
+  assert.equal(
+    shouldKeepContextualBubbleVisible({
+      bindingMode: "hover",
+      sourceConnected: true,
+      isHoveringSource: true,
+      isFocusingSource: false,
+      isInteractingWithSpeechCard: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldKeepContextualBubbleVisible({
+      bindingMode: "hover",
+      sourceConnected: true,
+      isHoveringSource: false,
+      isFocusingSource: false,
+      isInteractingWithSpeechCard: false,
+    }),
+    false,
+  );
+
+  // Keyboard focus keeps commentary visible even when pointer is elsewhere.
+  assert.equal(
+    shouldKeepContextualBubbleVisible({
+      bindingMode: "focus",
+      sourceConnected: true,
+      isHoveringSource: false,
+      isFocusingSource: true,
+      isInteractingWithSpeechCard: false,
+    }),
+    true,
+  );
+
+  // Interacting directly with the speech card pauses hide timers.
+  assert.equal(
+    shouldKeepContextualBubbleVisible({
+      bindingMode: "hover",
+      sourceConnected: true,
+      isHoveringSource: false,
+      isFocusingSource: false,
+      isInteractingWithSpeechCard: true,
+    }),
+    true,
+  );
+  assert.equal(shouldCancelPendingHide("card-1", "card-1", false), true);
+  assert.equal(shouldCancelPendingHide("card-1", "card-2", false), false);
+  assert.equal(shouldCancelPendingHide("card-1", "card-2", true), true);
+
+  // Verify FlowingLight uses stepSpeechBoxPosition, data-phase, and lifecycle helpers instead of 8s hover linger.
+  const flowingSource = fs.readFileSync(
+    path.join(rootDir, "components", "FlowingLight.tsx"),
+    "utf8",
+  );
+  assert.match(flowingSource, /stepSpeechBoxPosition/);
+  assert.match(flowingSource, /shouldKeepContextualBubbleVisible/);
+  assert.match(flowingSource, /data-phase=\{boxPhase\}/);
+  assert.doesNotMatch(flowingSource, /ttlMs:\s*effectiveKind === 'error' \? 11000 : 8000/);
+
+  const cssSource = fs.readFileSync(path.join(rootDir, "index.css"), "utf8");
+  assert.match(cssSource, /\.atom-speech-box\[data-phase="exiting"\]/);
 });
