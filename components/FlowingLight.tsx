@@ -286,9 +286,13 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
 
     const activeTour = tourBubbleRef.current;
     const activeCtx = contextualBubbleRef.current;
-    const targetEl = activeTour?.highlightSelector
+    const rawSourceEl = activeTour?.highlightSelector
       ? document.querySelector(activeTour.highlightSelector)
       : activeCtx?.sourceElement ?? null;
+    const targetEl =
+      rawSourceEl && !activeTour?.highlightSelector
+        ? rawSourceEl.closest('[role="dialog"]') || rawSourceEl
+        : rawSourceEl;
 
     const placed = computeTargetHintPosition({
       targetRect: elementToRect(targetEl, viewport),
@@ -675,7 +679,8 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     let stateObserver: MutationObserver | null = null;
 
     const attachStateObserver = (el: HTMLElement) => {
-      const nextScope = el.closest('[role="dialog"], form, [data-atom-container]') as HTMLElement | null;
+      const nextScope = (el.closest('[role="dialog"]') ||
+        el.closest('form, [data-atom-container]')) as HTMLElement | null;
       if (nextScope === observedScope) return;
       stateObserver?.disconnect();
       observedScope = nextScope;
@@ -687,11 +692,23 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
           (alertText && invalidField && document.contains(invalidField) ? invalidField : null) ||
           activeElementRef.current ||
           findFocusableControl(document.activeElement);
-        if (!targetEl || !document.contains(targetEl)) return;
         if (alertText) {
           commentaryCtrlRef.current.reset();
-          evaluateElement(targetEl, 'error', true);
-        } else if (
+          if (invalidField && document.contains(invalidField)) {
+            evaluateElement(invalidField, 'error', true);
+          } else {
+            const scopeTitle = nextScope.querySelector('h1, h2, h3')?.textContent?.trim() || 'Notice';
+            publishContextualSpeech(`Atom · ${scopeTitle}`, alertText, 'error', {
+              announce: true,
+              bindingMode: 'error',
+              sourceElement: nextScope,
+              elementKey: `alert:${scopeTitle.toLowerCase()}`,
+            });
+          }
+          return;
+        }
+        if (!targetEl || !document.contains(targetEl)) return;
+        if (
           targetEl.getAttribute('aria-invalid') === 'true' ||
           targetEl.getAttribute('aria-busy') === 'true'
         ) {
@@ -779,14 +796,15 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       }
 
       const focusControl = findFocusableControl(event.target);
+      const hintTarget = findHintTarget(event.target);
+      focusedTargetRef.current = hintTarget || focusControl;
+
       if (focusControl) {
         activeElementRef.current = focusControl;
         attachStateObserver(focusControl);
       }
 
-      const hintTarget = findHintTarget(event.target);
       if (hintTarget) {
-        focusedTargetRef.current = hintTarget;
         cancelPendingHide();
         evaluateElement(hintTarget, 'focus');
       } else if (
@@ -794,7 +812,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         (focusControl.getAttribute('aria-invalid') === 'true' ||
           focusControl.getAttribute('aria-busy') === 'true')
       ) {
-        focusedTargetRef.current = focusControl;
         cancelPendingHide();
         evaluateElement(focusControl, 'focus');
       }
@@ -806,9 +823,9 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         speechCardEngagedRef.current = Boolean(
           activeEl instanceof Element && activeEl.closest('[data-testid="atom-speech-box"]'),
         );
-        const focusedHint = findHintTarget(activeEl);
-        focusedTargetRef.current = focusedHint;
-        if (!findFocusableControl(activeEl)) {
+        const focusedControl = findHintTarget(activeEl) || findFocusableControl(activeEl);
+        focusedTargetRef.current = focusedControl;
+        if (!focusedControl) {
           activeElementRef.current = null;
         }
         reconcileContextualVisibility();
