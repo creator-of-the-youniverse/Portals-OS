@@ -6,22 +6,9 @@ import { fileURLToPath } from "node:url";
 
 import {
   computeSpeechBoxPlacement,
-  createInitialSpeechBoxMotionState,
-  stepSpeechBoxPosition,
-  computeEdgeMagnetPosition,
-  computeGuidedTargetEdgePosition,
-  computeFloatingGravityInfluence,
+  computeTargetHintPosition,
   computeRectOverlapArea,
-  isPointInsideRect,
 } from "../lib/atomSpatialEngine.ts";
-import {
-  ATOM_HOVER_INTENT_MS,
-  ATOM_LEAVE_GRACE_MS,
-  ATOM_FADE_IN_MS,
-  ATOM_FADE_OUT_MS,
-  shouldKeepContextualBubbleVisible,
-  shouldCancelPendingHide,
-} from "../lib/atomSpeechLifecycle.ts";
 import {
   resolveElementContext,
   formatElementExplanation,
@@ -32,16 +19,23 @@ import {
   loadAtomPreferences,
   saveAtomPreferences,
 } from "../lib/atomPreferences.ts";
+import {
+  ATOM_HOVER_INTENT_MS,
+  ATOM_LEAVE_GRACE_MS,
+  ATOM_FADE_IN_MS,
+  ATOM_FADE_OUT_MS,
+  shouldKeepContextualBubbleVisible,
+  shouldCancelPendingHide,
+} from "../lib/atomSpeechLifecycle.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..");
 
-test("1. computeSpeechBoxPlacement anchors near ATOM, avoids obstacles, and clamps within viewport", () => {
+test("1. computeSpeechBoxPlacement anchors cleanly, avoids obstacles, and clamps within viewport", () => {
   const viewport = { width: 1280, height: 720 };
   const boxSize = { width: 320, height: 140 };
 
-  // Right-edge ATOM flips speech box to the left side and keeps it fully visible inside viewport.
   const rightEdge = computeSpeechBoxPlacement({
     atomPos: { x: 1230, y: 360 },
     boxSize,
@@ -52,7 +46,6 @@ test("1. computeSpeechBoxPlacement anchors near ATOM, avoids obstacles, and clam
   assert.ok(rightEdge.y >= 12 && rightEdge.y + boxSize.height <= viewport.height - 12);
   assert.equal(rightEdge.placement, "left");
 
-  // Obstacle directly to the right causes placement away from the obstacle.
   const obstacle = { left: 420, top: 280, width: 340, height: 180 };
   const withObstacle = computeSpeechBoxPlacement({
     atomPos: { x: 390, y: 360 },
@@ -67,50 +60,57 @@ test("1. computeSpeechBoxPlacement anchors near ATOM, avoids obstacles, and clam
   assert.equal(overlap, 0, "speech box must not overlap active obstacle");
 });
 
-test("2. computeEdgeMagnetPosition places ATOM outside container perimeter and away from cursor", () => {
-  const viewport = { width: 1280, height: 720 };
-  const containerRect = { left: 400, top: 220, width: 360, height: 220 };
-  const cursorPos = { x: 520, y: 320 };
+test("2. computeTargetHintPosition places hints consistently beside their target without oscillation", () => {
+  const viewport = { width: 1280, height: 800 };
+  const boxSize = { width: 310, height: 112 };
 
-  const magnet = computeEdgeMagnetPosition({
-    containerRect,
-    cursorPos,
+  // Null target centers calmly in upper viewport.
+  const centered = computeTargetHintPosition({
+    targetRect: null,
+    boxSize,
     viewport,
   });
+  assert.ok(centered.x >= 12 && centered.x + boxSize.width <= viewport.width - 12);
+  assert.equal(centered.placement, "top");
 
-  const insideContainer =
-    magnet.x >= containerRect.left &&
-    magnet.x <= containerRect.left + containerRect.width &&
-    magnet.y >= containerRect.top &&
-    magnet.y <= containerRect.top + containerRect.height;
-
-  assert.equal(insideContainer, false, "ATOM must gravitate outside interactive container bounds");
-  assert.ok(magnet.x >= 24 && magnet.x <= viewport.width - 24);
-  assert.ok(magnet.y >= 24 && magnet.y <= viewport.height - 24);
-  assert.ok(Math.hypot(magnet.x - cursorPos.x, magnet.y - cursorPos.y) >= 40);
+  // Mid-screen target prefers top placement with zero overlap and identical repeated results.
+  const target = { left: 440, top: 340, width: 400, height: 56 };
+  const first = computeTargetHintPosition({ targetRect: target, boxSize, viewport });
+  const second = computeTargetHintPosition({ targetRect: target, boxSize, viewport });
+  assert.deepEqual(first, second, "hint position must be deterministic and never oscillate");
+  assert.equal(first.placement, "top");
+  assert.equal(
+    computeRectOverlapArea({ left: first.x, top: first.y, width: boxSize.width, height: boxSize.height }, target),
+    0,
+  );
 });
 
-test("3. computeGuidedTargetEdgePosition chooses a non-overlapping perimeter edge for tour beats", () => {
+test("3. computeTargetHintPosition flips cleanly away from top/right/bottom viewport edges without clipping", () => {
   const viewport = { width: 390, height: 844 };
-  const targetRect = { left: 45, top: 380, width: 300, height: 52 };
+  const boxSize = { width: 310, height: 112 };
 
-  const guided = computeGuidedTargetEdgePosition({
-    targetRect,
-    viewport,
-  });
+  // Target pinned at top edge cannot place above -> chooses bottom cleanly.
+  const topEdgeTarget = { left: 40, top: 16, width: 300, height: 48 };
+  const fromTop = computeTargetHintPosition({ targetRect: topEdgeTarget, boxSize, viewport });
+  assert.equal(fromTop.placement, "bottom");
+  assert.ok(fromTop.y >= topEdgeTarget.top + topEdgeTarget.height);
+  assert.ok(fromTop.x >= 12 && fromTop.x + boxSize.width <= viewport.width - 12);
 
-  const insideTarget =
-    guided.x >= targetRect.left &&
-    guided.x <= targetRect.left + targetRect.width &&
-    guided.y >= targetRect.top &&
-    guided.y <= targetRect.top + targetRect.height;
-
-  assert.equal(insideTarget, false, "guided position must rest beside, not over, target element");
-  assert.ok(guided.x >= 28 && guided.x <= viewport.width - 28);
-  assert.ok(guided.y >= 28 && guided.y <= viewport.height - 28);
+  // Target pinned near bottom edge -> chooses top without clipping below viewport.
+  const bottomEdgeTarget = { left: 40, top: 760, width: 300, height: 52 };
+  const fromBottom = computeTargetHintPosition({ targetRect: bottomEdgeTarget, boxSize, viewport });
+  assert.equal(fromBottom.placement, "top");
+  assert.ok(fromBottom.y >= 12 && fromBottom.y + boxSize.height <= viewport.height - 12);
+  assert.equal(
+    computeRectOverlapArea(
+      { left: fromBottom.x, top: fromBottom.y, width: boxSize.width, height: boxSize.height },
+      bottomEdgeTarget,
+    ),
+    0,
+  );
 });
 
-test("4. resolveElementContext & formatElementExplanation expose structured state and never invent missing metadata", () => {
+test("4. resolveElementContext & formatElementExplanation suppress obvious controls and keep hints useful", () => {
   const atLine = resolveElementContext({
     atomId: "gateway-at-line",
     tagName: "INPUT",
@@ -122,36 +122,46 @@ test("4. resolveElementContext & formatElementExplanation expose structured stat
   assert.equal(atLine.errorState, "Handle must be at least 3 characters.");
   assert.match(formatElementExplanation(atLine, "error"), /Handle must be at least 3 characters\./);
 
-  const semanticOnly = resolveElementContext({
+  const busyButton = resolveElementContext({
     tagName: "BUTTON",
-    ariaLabel: "Open Starfield Explorer",
+    ariaLabel: "Verify Sign-In",
     busy: true,
   });
-  assert.ok(semanticOnly);
-  assert.equal(semanticOnly.source, "semantic");
-  assert.match(formatElementExplanation(semanticOnly, "focus"), /updating right now/);
+  assert.ok(busyButton);
+  assert.equal(busyButton.source, "semantic");
+  assert.match(formatElementExplanation(busyButton, "focus"), /updating right now/);
 
-  // Empty/unlabeled generic node must NOT cause invented explanations.
-  const mystery = resolveElementContext({ tagName: "DIV" });
-  assert.equal(mystery, null);
+  const explicitHintEl = resolveElementContext({
+    tagName: "FORM",
+    atomHint: "Type any @handle to enter or claim yours",
+  });
+  assert.ok(explicitHintEl);
+  const formatted = formatElementExplanation(explicitHintEl, "hover");
+  assert.equal(formatted, "Type any @handle to enter or claim yours");
+  assert.doesNotMatch(formatted, /Interactive control|Activate control|Open destination|Text entry for/);
+
+  // Obvious or unlabeled elements must say nothing (return null).
+  assert.equal(resolveElementContext({ tagName: "BUTTON", textContent: "OK" }), null);
+  assert.equal(resolveElementContext({ tagName: "BUTTON", ariaLabel: "Close" }), null);
+  assert.equal(resolveElementContext({ tagName: "A", textContent: "Discord" }), null);
+  assert.equal(resolveElementContext({ tagName: "INPUT", ariaLabel: "Email" }), null);
+  assert.equal(resolveElementContext({ tagName: "DIV" }), null);
 });
 
 test("5. createAtomCommentaryController deduplicates, throttles passive chatter, and prioritizes errors", () => {
   const ctrl = createAtomCommentaryController({ minIntervalMs: 1800, sameElementCooldownMs: 9000 });
 
-  // Minimal frequency suppresses passive hover/proximity
   assert.equal(
     ctrl.shouldSpeak({
-      elementKey: "gateway-discord-link",
+      elementKey: "gateway-founding-link",
       kind: "hover",
-      stateSignature: "gateway-discord-link|d:0|b:0|e:",
+      stateSignature: "gateway-founding-link|d:0|b:0|e:",
       frequency: "minimal",
       now: 1000,
     }).speak,
     false,
   );
 
-  // Balanced allows focus and records it
   const firstFocus = {
     elementKey: "gateway-at-line",
     kind: "focus",
@@ -162,13 +172,8 @@ test("5. createAtomCommentaryController deduplicates, throttles passive chatter,
   assert.equal(ctrl.shouldSpeak(firstFocus).speak, true);
   ctrl.markSpoken(firstFocus);
 
-  // Identical repeat is suppressed as duplicate
-  assert.equal(
-    ctrl.shouldSpeak({ ...firstFocus, now: 2500 }).reason,
-    "duplicate",
-  );
+  assert.equal(ctrl.shouldSpeak({ ...firstFocus, now: 2500 }).reason, "duplicate");
 
-  // Hover on a different element within 1800ms cooldown is suppressed
   assert.equal(
     ctrl.shouldSpeak({
       elementKey: "gateway-founding-link",
@@ -180,7 +185,6 @@ test("5. createAtomCommentaryController deduplicates, throttles passive chatter,
     "cooldown",
   );
 
-  // Keyboard focus on a different element within 150ms debounce is throttled, but >150ms is allowed
   assert.equal(
     ctrl.shouldSpeak({
       elementKey: "gateway-founding-link",
@@ -202,7 +206,6 @@ test("5. createAtomCommentaryController deduplicates, throttles passive chatter,
     "allowed",
   );
 
-  // ...while validation errors are prioritized immediately
   assert.equal(
     ctrl.shouldSpeak({
       elementKey: "gateway-at-line",
@@ -224,7 +227,6 @@ test("6. loadAtomPreferences & saveAtomPreferences persist preferences safely wi
 
   assert.equal(DEFAULT_ATOM_PREFERENCES.voiceMuted, true);
 
-  // Corrupted storage falls back cleanly
   mockStorage.setItem("portals_atom_accessibility_prefs_v1", "{bad-json");
   const fallback = loadAtomPreferences(mockStorage);
   assert.equal(fallback.enabled, true);
@@ -272,7 +274,7 @@ test("7. Static accessibility & single-speech-box source invariants hold across 
   assert.match(appSource, /<main id="main-content"/);
 });
 
-test("8. Regression guards: restored ATOM identity, dialog LIFO stack, landmark separation, and focus exemptions", () => {
+test("8. Regression guards: original ATOM visuals, independent floating, LIFO dialog stack, and landmarks", () => {
   const flowingSource = fs.readFileSync(
     path.join(rootDir, "components", "FlowingLight.tsx"),
     "utf8",
@@ -281,11 +283,13 @@ test("8. Regression guards: restored ATOM identity, dialog LIFO stack, landmark 
   assert.match(flowingSource, /visualOnly\s*=\s*false/);
   assert.match(flowingSource, /MessageSquareText/);
   assert.match(flowingSource, /min-w-\[32px\]/);
+  assert.match(flowingSource, /computeTargetHintPosition/);
   assert.doesNotMatch(flowingSource, /ctx\.shadowBlur/);
   assert.doesNotMatch(flowingSource, /!el\.validity\.valid/);
   assert.doesNotMatch(flowingSource, /pointerDotRef/);
-  assert.doesNotMatch(flowingSource, /if\s*\(effectiveReducedInitial\)/);
-  assert.match(flowingSource, /computeFloatingGravityInfluence/);
+  assert.doesNotMatch(flowingSource, /computeFloatingGravityInfluence/);
+  assert.doesNotMatch(flowingSource, /stepSpeechBoxPosition/);
+  assert.doesNotMatch(flowingSource, /onPointerMove/);
 
   const dialogHookSource = fs.readFileSync(
     path.join(rootDir, "hooks", "useAccessibleDialog.ts"),
@@ -327,166 +331,12 @@ test("8. Regression guards: restored ATOM identity, dialog LIFO stack, landmark 
   assert.match(loginModalSource, /bg-emerald-700/);
   assert.match(loginModalSource, /bg-cyan-700/);
   assert.match(loginModalSource, /aria-errormessage/);
-
-  const ctrl = createAtomCommentaryController({ minIntervalMs: 1800, sameElementCooldownMs: 9000 });
-  const a = {
-    elementKey: "gateway-at-line",
-    kind: "focus",
-    stateSignature: "gateway-at-line|d:0|b:0|e:",
-    frequency: "balanced",
-    now: 1000,
-  };
-  assert.equal(ctrl.shouldSpeak(a).speak, true);
-  ctrl.markSpoken(a);
-  // Distinct element focused 300ms later is NOT blocked by 1800ms hover cooldown.
-  const b = {
-    elementKey: "starfield-explorer-btn",
-    kind: "focus",
-    stateSignature: "starfield-explorer-btn|d:0|b:0|e:",
-    frequency: "balanced",
-    now: 1300,
-  };
-  assert.equal(ctrl.shouldSpeak(b).speak, true);
 });
 
-test("9. computeFloatingGravityInfluence applies subtle outer-edge pull without pinning or trapping", () => {
-  const viewport = { width: 1280, height: 720 };
-  const hoveredCard = { left: 420, top: 220, width: 320, height: 220 };
-  const baseFloatPos = { x: 180, y: 160 };
-  const cursorPos = { x: 460, y: 310 };
-
-  // Unhovered: unrestricted free-floating
-  const unhovered = computeFloatingGravityInfluence({
-    baseFloatPos,
-    hoveredRect: null,
-    cursorPos,
-    viewport,
-  });
-  assert.equal(unhovered.influenced, false);
-  assert.equal(unhovered.side, null);
-  assert.equal(unhovered.x, baseFloatPos.x);
-  assert.equal(unhovered.y, baseFloatPos.y);
-
-  // Hovered: pulls modestly toward nearest outer edge, never pins to 100%, never inside card
-  const edgeTarget = computeEdgeMagnetPosition({
-    containerRect: hoveredCard,
-    cursorPos,
-    viewport,
-    margin: 24,
-    viewportMargin: 24,
-  });
-  const hovered = computeFloatingGravityInfluence({
-    baseFloatPos,
-    hoveredRect: hoveredCard,
-    cursorPos,
-    viewport,
-    gravityStrength: 0.42,
-    edgeClearance: 24,
-    viewportMargin: 24,
-  });
-  assert.equal(hovered.influenced, true);
-  assert.ok(hovered.x > baseFloatPos.x && hovered.x < edgeTarget.x, "should pull partway toward outer edge without pinning");
-  assert.equal(isPointInsideRect({ x: hovered.x, y: hovered.y }, hoveredCard, 6), false);
-
-  // Leaving element restores unrestricted float immediately when strength returns to 0
-  const released = computeFloatingGravityInfluence({
-    baseFloatPos,
-    hoveredRect: hoveredCard,
-    cursorPos,
-    viewport,
-    gravityStrength: 0,
-  });
-  assert.equal(released.influenced, false);
-  assert.equal(released.x, baseFloatPos.x);
-  assert.equal(released.y, baseFloatPos.y);
-});
-
-test("10. Speech card placement hysteresis & motion stabilizer prevent left-right oscillation", () => {
-  const viewport = { width: 1280, height: 720 };
-  const boxSize = { width: 310, height: 120 };
-  const obstacle = { left: 420, top: 220, width: 320, height: 220 };
-
-  // Simulate ATOM oscillating gently along the right edge of a hovered card over 60 frames.
-  let state = createInitialSpeechBoxMotionState("right");
-  const placements = new Set();
-  for (let i = 0; i < 60; i++) {
-    const atomPos = {
-      x: 766 + Math.cos(i * 0.25) * 14,
-      y: 320 + Math.sin(i * 0.2) * 16,
-    };
-    const step = stepSpeechBoxPosition({
-      state,
-      atomPos,
-      boxSize,
-      viewport,
-      obstacleRects: [obstacle],
-      now: 1000 + i * 16,
-    });
-    state = step.state;
-    placements.add(state.placement);
-  }
-  assert.equal(placements.size, 1, "gentle ATOM floating must not trigger left-right side switches");
-
-  // Sub-deadband micro-movement (<3px) returns changed=false without touching transforms.
-  const settled = stepSpeechBoxPosition({
-    state,
-    atomPos: { x: state.x - 28 + 1.2, y: state.y + boxSize.height / 2 + 1.0 },
-    boxSize,
-    viewport,
-    obstacleRects: [],
-    now: 5000,
-    reducedMotion: true,
-  });
-  const microMove = stepSpeechBoxPosition({
-    state: settled.state,
-    atomPos: { x: settled.state.x - 28 + 0.8, y: settled.state.y + boxSize.height / 2 + 0.8 },
-    boxSize,
-    viewport,
-    obstacleRects: [],
-    now: 5016,
-  });
-  assert.equal(microMove.changed, false);
-
-  // Moving near the right viewport edge forces one clean non-clipping flip to 'left'.
-  const edgeFlip = computeSpeechBoxPlacement({
-    atomPos: { x: 1220, y: 340 },
-    boxSize,
-    viewport,
-    preferredSide: "right",
-    gap: 28,
-    viewportMargin: 12,
-  });
-  assert.equal(edgeFlip.placement, "left");
-  assert.equal(edgeFlip.previousSideForcedOut, true);
-  assert.ok(edgeFlip.x + boxSize.width <= viewport.width - 12);
-
-  // reducedMotion snaps immediately instead of lerping.
-  const snapped = stepSpeechBoxPosition({
-    state: settled.state,
-    atomPos: { x: 220, y: 200 },
-    boxSize,
-    viewport,
-    obstacleRects: [],
-    now: 6000,
-    reducedMotion: true,
-  });
-  const directTarget = computeSpeechBoxPlacement({
-    atomPos: { x: 220, y: 200 },
-    boxSize,
-    viewport,
-    preferredSide: settled.state.placement,
-    gap: 28,
-    viewportMargin: 12,
-  });
-  assert.equal(snapped.state.x, directTarget.x);
-  assert.equal(snapped.state.y, directTarget.y);
-});
-
-test("11. Context-bound speech lifecycle fades out on leave, retains on focus/card engagement, and wires FlowingLight", () => {
+test("9. Context-bound hint lifecycle fades out on leave, retains on focus/engagement, and wires FlowingLight", () => {
   assert.ok(ATOM_HOVER_INTENT_MS >= 180 && ATOM_HOVER_INTENT_MS <= 300);
   assert.ok(ATOM_LEAVE_GRACE_MS <= 250 && ATOM_FADE_IN_MS <= 250 && ATOM_FADE_OUT_MS <= 250);
 
-  // Hover stays alive while hovered, fades out once pointer leaves and element isn't focused.
   assert.equal(
     shouldKeepContextualBubbleVisible({
       bindingMode: "hover",
@@ -507,8 +357,6 @@ test("11. Context-bound speech lifecycle fades out on leave, retains on focus/ca
     }),
     false,
   );
-
-  // Keyboard focus keeps commentary visible even when pointer is elsewhere.
   assert.equal(
     shouldKeepContextualBubbleVisible({
       bindingMode: "focus",
@@ -519,8 +367,6 @@ test("11. Context-bound speech lifecycle fades out on leave, retains on focus/ca
     }),
     true,
   );
-
-  // Interacting directly with the speech card pauses hide timers.
   assert.equal(
     shouldKeepContextualBubbleVisible({
       bindingMode: "hover",
@@ -535,12 +381,11 @@ test("11. Context-bound speech lifecycle fades out on leave, retains on focus/ca
   assert.equal(shouldCancelPendingHide("card-1", "card-2", false), false);
   assert.equal(shouldCancelPendingHide("card-1", "card-2", true), true);
 
-  // Verify FlowingLight uses stepSpeechBoxPosition, data-phase, and lifecycle helpers instead of 8s hover linger.
   const flowingSource = fs.readFileSync(
     path.join(rootDir, "components", "FlowingLight.tsx"),
     "utf8",
   );
-  assert.match(flowingSource, /stepSpeechBoxPosition/);
+  assert.match(flowingSource, /computeTargetHintPosition/);
   assert.match(flowingSource, /shouldKeepContextualBubbleVisible/);
   assert.match(flowingSource, /data-phase=\{boxPhase\}/);
   assert.doesNotMatch(flowingSource, /ttlMs:\s*effectiveKind === 'error' \? 11000 : 8000/);

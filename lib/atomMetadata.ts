@@ -16,6 +16,7 @@ export interface AtomElementMetadata {
 
 export interface ElementProbeInput {
   atomId?: string | null;
+  atomHint?: string | null;
   tagName?: string;
   inputType?: string;
   role?: string | null;
@@ -53,56 +54,33 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
     id: 'gateway-at-line',
     type: 'identity-input',
     name: 'Youniverse Handle (@-Line)',
-    purpose: 'Claim your sovereign handle or look up an existing Youniverse portal.',
-    actions: ['Type your chosen handle', 'Press Enter or Claim to check availability'],
+    purpose: 'Claim your free Homeverse handle or type any existing @name to step into their Youniverse.',
+    actions: ['Type your chosen handle'],
     workflow: 'Entry into ItsYouOnline Gateway',
     validationRules: 'Letters, numbers, and hyphens only; minimum 2 characters.',
-    helpContent: 'Your handle becomes @name.itsyouonline.com when you claim your Youniverse.',
-    onboardingRelevance: 'Primary starting point for claiming or locating a Youniverse.',
-  },
-  'gateway-auth-submit': {
-    id: 'gateway-auth-submit',
-    type: 'action-button',
-    name: 'Portal Entry Button',
-    purpose: 'Submits your handle to preview, claim, or authenticate your Youniverse.',
-    actions: ['Activate with Enter or click to enter the next gateway step'],
-    workflow: 'Youniverse Claim or Owner Sign-In',
-    dependencies: 'Requires a valid handle in the @-line input.',
   },
   'gateway-founding-link': {
     id: 'gateway-founding-link',
     type: 'navigation-link',
     name: 'Founding Memberships',
-    purpose: 'Opens details about Founding Angel memberships and early supporter seats.',
-    actions: ['Follow link to inspect Founding Memberships'],
+    purpose: 'Explore one-time Founding Member tiers for early supporters of ItsYouOnline.',
+    actions: ['Inspect Founding Memberships'],
     workflow: 'Platform Membership',
-  },
-  'gateway-discord-link': {
-    id: 'gateway-discord-link',
-    type: 'external-link',
-    name: 'Community Discord',
-    purpose: 'Opens the ItsYouOnline community Discord in a new tab.',
-    actions: ['Follow link to join community conversations'],
-    workflow: 'External Community Link',
   },
   'starfield-explorer-btn': {
     id: 'starfield-explorer-btn',
     type: 'accessibility-control',
     name: 'Starfield Explorer List',
-    purpose: 'Provides a full keyboard- and screen-reader-accessible list of stars and constellations.',
-    actions: ['Activate to select, inspect, or jump to stars without pointer precision'],
+    purpose: 'Browse and jump to Homeverse stars and constellations with the keyboard.',
+    actions: ['Select or jump to stars'],
     workflow: 'Accessible Starfield Navigation',
   },
   'younique-stat-card': {
     id: 'younique-stat-card',
     type: 'dialog-card',
     name: 'Younique Star Card',
-    purpose: 'Displays a star handle, constellation membership, and management actions.',
-    actions: [
-      'Open the public Youniverse portal',
-      'Open the action menu to assign, release, or move constellations',
-      'Press Escape to close',
-    ],
+    purpose: "Inspect this star's Youniverse links or manage its constellation membership.",
+    actions: ['Open Youniverse portal', 'Manage constellation membership'],
     workflow: 'Star Inspection & Management',
     permissions: 'Constellation edits apply only to owned constellations while signed in.',
   },
@@ -110,16 +88,16 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
     id: 'observatory-window',
     type: 'floating-window',
     name: 'Multiverse Observatory Window',
-    purpose: 'Embeds the live ItsYouOnline Multiverse Observatory over the Starfield.',
-    actions: ['Drag titlebar or use move controls', 'Minimize, maximize, or close without losing camera position'],
+    purpose: 'Live ItsYouOnline Multiverse Observatory. Drag, resize, or minimize without losing your Starfield view.',
+    actions: ['Move, resize, minimize, or close'],
     workflow: 'Multiverse Observatory View',
   },
   'constellation-manager': {
     id: 'constellation-manager',
     type: 'modal-dialog',
     name: 'Constellation & Collection Manager',
-    purpose: 'Create, rename, color, lay out (Circular, Spiral, Grid), and organize constellations into collections.',
-    actions: ['Edit metadata', 'Apply automatic layouts', 'Move constellations between collections'],
+    purpose: 'Organize stars into named constellations, apply layouts, and group them into collections.',
+    actions: ['Edit metadata', 'Apply layouts', 'Move constellations between collections'],
     workflow: 'Constellation Organization',
     permissions: 'Requires authenticated owner session.',
   },
@@ -127,35 +105,10 @@ export const ATOM_METADATA_REGISTRY: Record<string, AtomElementMetadata> = {
     id: 'public-youniverse-bridge',
     type: 'navigation-control',
     name: 'Sovereign Bridge Orb',
-    purpose: 'Connects the public face of a Youniverse to Back of House / Owner OS tools.',
-    actions: ['Inspect Back of House entry', 'Enter Owner OS for your Homeverse'],
+    purpose: "Switch between this Youniverse's public front lawn and your private Owner OS.",
+    actions: ['Open Owner OS for your Homeverse'],
     workflow: 'Public-to-Owner Youniverse Transition',
     permissions: 'Back of House OS opens only for verified Youniverse owners.',
-  },
-  'owner-login-modal': {
-    id: 'owner-login-modal',
-    type: 'auth-dialog',
-    name: 'Owner Sign-In Modal',
-    purpose: 'Authenticates an owner with password, passkey, or recovery flow.',
-    actions: ['Switch authentication method', 'Enter credentials', 'Press Escape to close'],
-    workflow: 'Owner Authentication',
-    validationRules: 'Valid email and matching credential required.',
-  },
-  'atom-accessibility-trigger': {
-    id: 'atom-accessibility-trigger',
-    type: 'accessibility-control',
-    name: 'ATOM & Accessibility Controls',
-    purpose: 'Customize ATOM voice, movement, contextual guidance frequency, and reduced motion.',
-    actions: ['Toggle ATOM visibility', 'Mute voice', 'Pause movement', 'Replay or explain focus'],
-    workflow: 'Assistive Preferences',
-  },
-  'atom-controls-panel': {
-    id: 'atom-controls-panel',
-    type: 'settings-dialog',
-    name: 'ATOM Preferences Dialog',
-    purpose: 'Provides accessible switches and buttons controlling how ATOM accompanies you.',
-    actions: ['Enable or disable ATOM', 'Pause movement', 'Adjust commentary frequency'],
-    workflow: 'Assistive Preferences',
   },
 };
 
@@ -195,17 +148,28 @@ export function resolveElementContext(probe: ElementProbeInput): AtomElementCont
     };
   }
 
+  const explicitHint = normalizeText(probe.atomHint, 160);
+  const description = normalizeText(probe.ariaDescription, 140);
   const label =
     normalizeText(probe.ariaLabel, 72) ||
     normalizeText(probe.title, 72) ||
     normalizeText(probe.placeholder, 72) ||
     normalizeText(probe.textContent, 72);
 
-  // Never invent explanations when an element exposes no meaningful semantic identity.
-  if (!label) {
+  const labelLower = label.toLowerCase();
+  const distinctHint =
+    explicitHint && explicitHint.toLowerCase() !== labelLower
+      ? explicitHint
+      : description && description.toLowerCase() !== labelLower
+        ? description
+        : '';
+
+  // Say nothing when an element has only a self-evident label and no live state or real hint.
+  if (!errorState && !loadingState && !disabledState && !distinctHint) {
     return null;
   }
 
+  const displayName = label || explicitHint || 'Control';
   const tag = (probe.tagName || '').toLowerCase();
   const role = (probe.role || '').toLowerCase();
   const inferredType =
@@ -217,33 +181,23 @@ export function resolveElementContext(probe: ElementProbeInput): AtomElementCont
           ? `input (${probe.inputType || tag})`
           : role || tag || 'control';
 
-  const description = normalizeText(probe.ariaDescription, 140);
-  const actions: string[] = [];
-  if (tag === 'input' || tag === 'textarea') {
-    actions.push('Enter the requested value');
-  } else if (tag === 'a' || role === 'link') {
-    actions.push('Open destination');
-  } else {
-    actions.push('Activate control');
-  }
-
   const purpose =
-    description ||
-    (tag === 'input' || tag === 'textarea'
-      ? `Text entry for ${label}.`
-      : tag === 'a' || role === 'link'
-        ? `Navigates to ${label}.`
-        : `Interactive control: ${label}.`);
+    distinctHint ||
+    (errorState
+      ? errorState
+      : loadingState
+        ? `${displayName} is updating right now.`
+        : `${displayName} is currently unavailable.`);
 
-  const key = `semantic:${inferredType}:${label.toLowerCase()}`;
+  const key = `semantic:${inferredType}:${displayName.toLowerCase()}`;
   const stateSignature = `${key}|d:${disabledState ? 1 : 0}|b:${loadingState ? 1 : 0}|e:${errorState || ''}`;
 
   return {
     key,
-    name: label,
+    name: displayName,
     type: inferredType,
     purpose,
-    actions,
+    actions: [],
     workflow: 'Interface Control',
     validationRules: probe.required ? 'Required before submitting.' : undefined,
     loadingState,
@@ -259,8 +213,11 @@ export function formatElementExplanation(
   kind: AtomInteractionKind,
 ): string {
   if (ctx.errorState || kind === 'error') {
-    const detail = ctx.errorState || ctx.validationRules || 'Check the current input.';
-    return `${ctx.name}: ${detail}`;
+    const detail = ctx.errorState || ctx.validationRules || 'Check this field.';
+    if (ctx.name && !detail.toLowerCase().includes(ctx.name.toLowerCase())) {
+      return `${ctx.name}: ${detail}`;
+    }
+    return detail;
   }
 
   if (ctx.loadingState) {
@@ -268,19 +225,12 @@ export function formatElementExplanation(
   }
 
   if (ctx.disabledState) {
-    const dep = ctx.dependencies ? ` ${ctx.dependencies}` : '';
-    return `${ctx.name} is currently unavailable.${dep}`.trim();
+    return ctx.dependencies ? `${ctx.name}: ${ctx.dependencies}` : `${ctx.name} is currently unavailable.`;
   }
 
   if (kind === 'complete') {
     return `${ctx.name} completed.`;
   }
 
-  if (kind === 'focus' || kind === 'active') {
-    const action = ctx.actions[0] ? ` ${ctx.actions[0]}.` : '';
-    const perms = ctx.permissions ? ` ${ctx.permissions}` : '';
-    return `${ctx.name} — ${ctx.purpose}${action}${perms}`.trim();
-  }
-
-  return `${ctx.name}: ${ctx.purpose}`;
+  return ctx.purpose;
 }

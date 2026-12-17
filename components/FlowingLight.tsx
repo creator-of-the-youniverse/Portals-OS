@@ -3,31 +3,12 @@ import { MessageSquareText } from 'lucide-react';
 import { useBREStore } from '../store/breStore';
 import {
   type InteractiveTourBubble,
-  type AtomGuidedTarget,
   type AtomSpeechKind,
   registerBubbleCallback,
   registerTourBubbleCallback,
-  registerGuidedTargetCallback,
   registerAtomCommandCallbacks,
 } from './speechBubbleUtils';
-import {
-  stepSpeechBoxPosition,
-  createInitialSpeechBoxMotionState,
-  computeFloatingGravityInfluence,
-  computeGuidedTargetEdgePosition,
-  type SpeechBoxMotionState,
-  type Point,
-  type Rect,
-} from '../lib/atomSpatialEngine';
-import {
-  ATOM_HOVER_INTENT_MS,
-  ATOM_LEAVE_GRACE_MS,
-  ATOM_FADE_OUT_MS,
-  ATOM_TOUCH_DISMISS_MS,
-  ATOM_STATUS_DISMISS_MS,
-  shouldKeepContextualBubbleVisible,
-  type SpeechBindingMode,
-} from '../lib/atomSpeechLifecycle';
+import { computeTargetHintPosition, type Point, type Rect } from '../lib/atomSpatialEngine';
 import {
   resolveElementContext,
   formatElementExplanation,
@@ -43,6 +24,15 @@ import {
   getEffectiveReducedMotion,
   type AtomPreferences,
 } from '../lib/atomPreferences';
+import {
+  ATOM_HOVER_INTENT_MS,
+  ATOM_LEAVE_GRACE_MS,
+  ATOM_FADE_OUT_MS,
+  ATOM_TOUCH_DISMISS_MS,
+  ATOM_STATUS_DISMISS_MS,
+  shouldKeepContextualBubbleVisible,
+  type SpeechBindingMode,
+} from '../lib/atomSpeechLifecycle';
 
 interface LightParticle {
   x: number;
@@ -83,88 +73,20 @@ interface FlowingLightProps {
   isLandingPage?: boolean;
 }
 
-const INTERACTIVE_SELECTOR = [
-  '[data-atom-id]',
-  '[data-atom]',
-  'button',
-  'a[href]',
-  'input',
-  'textarea',
-  'select',
-  '[role="button"]',
-  '[role="menuitem"]',
-  '[role="tab"]',
-].join(', ');
-
-const CONTAINER_SELECTOR = [
-  '[role="dialog"]',
-  '[data-atom-container]',
-  '[data-testid="younique-stat-card"]',
-  'form',
-].join(', ');
-
-function findInteractiveTarget(target: EventTarget | null): HTMLElement | null {
+function findHintTarget(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element)) return null;
   if (target.closest('[data-testid="atom-speech-box"]')) return null;
-  const match = target.closest(INTERACTIVE_SELECTOR);
+  const match = target.closest('[data-atom-id], [data-atom]');
   if (!(match instanceof HTMLElement)) return null;
-  if (match.tagName === 'CANVAS' || match.getAttribute('role') === 'dialog') {
-    return null;
-  }
+  if (match.tagName === 'CANVAS') return null;
   return match;
 }
 
-function findContextualTarget(target: EventTarget | null): HTMLElement | null {
-  const interactive = findInteractiveTarget(target);
-  if (interactive) return interactive;
+function findFocusableControl(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element)) return null;
   if (target.closest('[data-testid="atom-speech-box"]')) return null;
-  const card = target.closest('[data-atom-container="true"], [data-testid="younique-stat-card"], [data-atom]');
-  if (card instanceof HTMLElement && card.tagName !== 'CANVAS') {
-    return card;
-  }
-  return null;
-}
-
-function findHoverGravityContainer(target: EventTarget | null): HTMLElement | null {
-  if (!(target instanceof Element)) return null;
-  if (target.closest('[data-testid="atom-speech-box"]')) return null;
-  const dialog = target.closest('[role="dialog"]');
-  if (dialog instanceof HTMLElement) return dialog;
-  const card = target.closest('[data-atom-container], [data-testid="younique-stat-card"], form');
-  if (card instanceof HTMLElement) return card;
-  return findInteractiveTarget(target);
-}
-
-/** Outermost-first container resolution so nested forms keep ATOM outside dialogs. */
-function resolveOuterContainer(el: HTMLElement): HTMLElement {
-  const dialog = el.closest('[role="dialog"]');
-  if (dialog instanceof HTMLElement) return dialog;
-  const atomCard = el.closest('[data-atom-container], [data-testid="younique-stat-card"]');
-  if (atomCard instanceof HTMLElement) return atomCard;
-  const form = el.closest('form');
-  if (form instanceof HTMLElement) return form;
-  const fallback = el.closest(CONTAINER_SELECTOR);
-  return fallback instanceof HTMLElement ? fallback : el;
-}
-
-function isFullscreenOrOffscreenRect(
-  rect: Rect | null,
-  viewport: { width: number; height: number },
-): boolean {
-  if (!rect) return true;
-  if (rect.width >= viewport.width * 0.85 && rect.height >= viewport.height * 0.85) {
-    return true;
-  }
-  if (
-    rect.top + rect.height < 0 ||
-    rect.top > viewport.height ||
-    rect.left + rect.width < 0 ||
-    rect.left > viewport.width
-  ) {
-    return true;
-  }
-  return false;
+  const match = target.closest('button, a[href], input, textarea, select, [data-atom-id], [data-atom]');
+  return match instanceof HTMLElement ? match : null;
 }
 
 function getLabelTextForElement(el: HTMLElement): string | null {
@@ -230,25 +152,18 @@ function probeDomElement(el: HTMLElement): ElementProbeInput {
   }
   const isInvalid = el.getAttribute('aria-invalid') === 'true' || isUserInvalid;
   const { description, error } = getDescribedByText(el, isInvalid);
-  const isContainer = el.hasAttribute('data-atom-container');
-  const explicitAtomHint = el.getAttribute('data-atom')?.trim() || null;
-  const ariaLabel =
-    el.getAttribute('aria-label') ||
-    getLabelTextForElement(el) ||
-    (isContainer ? el.querySelector('h1, h2, h3, h4')?.textContent?.trim() || null : null);
+  const ariaLabel = el.getAttribute('aria-label') || getLabelTextForElement(el);
 
   return {
     atomId: el.getAttribute('data-atom-id'),
+    atomHint: el.getAttribute('data-atom'),
     tagName: el.tagName,
     inputType: el instanceof HTMLInputElement ? el.type : undefined,
     role: el.getAttribute('role'),
     ariaLabel,
-    ariaDescription:
-      description ||
-      explicitAtomHint ||
-      (isContainer ? el.querySelector('p')?.textContent?.trim() || null : null),
+    ariaDescription: description,
     textContent:
-      el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || isContainer
+      el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.hasAttribute('data-atom-container')
         ? null
         : el.textContent,
     title: el.getAttribute('title'),
@@ -264,10 +179,12 @@ function probeDomElement(el: HTMLElement): ElementProbeInput {
   };
 }
 
-function elementToRect(el: Element | null): Rect | null {
+function elementToRect(el: Element | null, viewport: { width: number; height: number }): Rect | null {
   if (!el || !document.contains(el)) return null;
   const r = el.getBoundingClientRect();
   if (r.width <= 0 || r.height <= 0) return null;
+  if (r.width >= viewport.width * 0.85 && r.height >= viewport.height * 0.85) return null;
+  if (r.bottom < 0 || r.top > viewport.height || r.right < 0 || r.left > viewport.width) return null;
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
@@ -294,8 +211,6 @@ function speakWithWebSpeech(text: string, prefs: AtomPreferences) {
 
 export const FlowingLight: React.FC<FlowingLightProps> = ({
   lockTarget,
-  isThinking = false,
-  onIdleChange,
   visualOnly = false,
   className = '',
   particleCount = 80,
@@ -322,61 +237,31 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
   const contextualBubbleRef = useRef<ActiveSpeechState | null>(null);
   contextualBubbleRef.current = contextualBubble;
 
-  const guidedTargetRef = useRef<AtomGuidedTarget | null>(null);
-  const activeElementRef = useRef<HTMLElement | null>(null);
-  const activeContainerRef = useRef<HTMLElement | null>(null);
-  const hoveredCardElRef = useRef<HTMLElement | null>(null);
   const hoveredTargetRef = useRef<HTMLElement | null>(null);
   const focusedTargetRef = useRef<HTMLElement | null>(null);
+  const activeElementRef = useRef<HTMLElement | null>(null);
   const speechCardEngagedRef = useRef<boolean>(false);
   const lastPointerTypeRef = useRef<string>('mouse');
   const hideGraceTimerRef = useRef<number | null>(null);
   const fadeOutTimerRef = useRef<number | null>(null);
   const commentaryCtrlRef = useRef(createAtomCommentaryController());
   const lastSpokenTextRef = useRef<{ speaker: string; text: string } | null>(null);
+  const cachedBoxSizeRef = useRef<{ width: number; height: number }>({ width: 310, height: 112 });
 
-  // Cached bounding rects updated off-frame (zero 60Hz layout thrashing inside rAF)
-  const cachedGuidedRectRef = useRef<Rect | null>(null);
-  const cachedContainerRectRef = useRef<Rect | null>(null);
-  const cachedActiveElRectRef = useRef<Rect | null>(null);
-  const cachedHoveredCardRectRef = useRef<Rect | null>(null);
-  const cachedAtLineRectRef = useRef<Rect | null>(null);
-  const cachedBoxSizeRef = useRef<{ width: number; height: number }>({ width: 310, height: 120 });
-  const hoverGravityAlphaRef = useRef<number>(0);
-
-  const mouseRef = useRef<Point>(
-    lockTarget
-      ? { x: lockTarget.x, y: lockTarget.y }
-      : {
-          x: typeof window !== 'undefined' ? window.innerWidth / 2 : 500,
-          y: typeof window !== 'undefined' ? window.innerHeight / 2 : 400,
-        },
-  );
   const lightRef = useRef<Point>(
     lockTarget
       ? { x: lockTarget.x, y: lockTarget.y }
       : {
-          x: typeof window !== 'undefined' ? window.innerWidth * 0.25 : 220,
-          y: typeof window !== 'undefined' ? window.innerHeight * 0.35 : 240,
+          x: typeof window !== 'undefined' ? window.innerWidth / 2 : 500,
+          y: typeof window !== 'undefined' ? window.innerHeight * 0.44 : 340,
         },
   );
   const particlesRef = useRef<LightParticle[]>([]);
-  const lastMouseMoveRef = useRef<number>(Date.now());
-  const isIdleRef = useRef<boolean>(false);
   const lockTargetRef = useRef<Point | null | undefined>(lockTarget);
   lockTargetRef.current = lockTarget;
-  const isThinkingRef = useRef<boolean>(isThinking);
-  isThinkingRef.current = isThinking;
-
-  const speechMotionStateRef = useRef<SpeechBoxMotionState>(
-    createInitialSpeechBoxMotionState('right'),
-  );
-  const welcomeShownRef = useRef(false);
   const drawFrameRef = useRef<(() => void) | null>(null);
 
-  const alignmentStatus = useBREStore((s) => s.alignment.status);
   const alignmentScore = useBREStore((s) => s.alignment.score);
-  const prevBreStatusRef = useRef<string>(alignmentStatus);
   const alignmentScoreRef = useRef<number>(alignmentScore);
   alignmentScoreRef.current = alignmentScore;
 
@@ -389,91 +274,34 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     });
   }, []);
 
-  const refreshCachedRects = useCallback(() => {
-    if (isEmbeddedVisual || typeof window === 'undefined') return;
+  const updateHintPosition = useCallback(() => {
+    const boxEl = speechBoxRef.current;
+    if (!boxEl || typeof window === 'undefined' || isEmbeddedVisual) return;
+
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-
-    const selector =
-      tourBubbleRef.current?.highlightSelector || guidedTargetRef.current?.selector || null;
-    if (selector) {
-      const guidedEl = document.querySelector(selector);
-      const r = elementToRect(guidedEl);
-      cachedGuidedRectRef.current = isFullscreenOrOffscreenRect(r, viewport) ? null : r;
-    } else {
-      cachedGuidedRectRef.current = null;
+    const boxRect = boxEl.getBoundingClientRect();
+    if (boxRect.width > 40 && boxRect.height > 28) {
+      cachedBoxSizeRef.current = { width: boxRect.width, height: boxRect.height };
     }
 
-    const activeRect = elementToRect(activeElementRef.current);
-    cachedActiveElRectRef.current = isFullscreenOrOffscreenRect(activeRect, viewport)
-      ? null
-      : activeRect;
+    const activeTour = tourBubbleRef.current;
+    const activeCtx = contextualBubbleRef.current;
+    const targetEl = activeTour?.highlightSelector
+      ? document.querySelector(activeTour.highlightSelector)
+      : activeCtx?.sourceElement ?? null;
 
-    const containerRect = elementToRect(activeContainerRef.current);
-    cachedContainerRectRef.current = isFullscreenOrOffscreenRect(containerRect, viewport)
-      ? null
-      : containerRect;
+    const placed = computeTargetHintPosition({
+      targetRect: elementToRect(targetEl, viewport),
+      boxSize: cachedBoxSizeRef.current,
+      viewport,
+      gap: 16,
+      viewportMargin: 12,
+    });
 
-    const hoveredRect = elementToRect(hoveredCardElRef.current);
-    cachedHoveredCardRectRef.current = isFullscreenOrOffscreenRect(hoveredRect, viewport)
-      ? null
-      : hoveredRect;
-
-    const atLineEl = document.querySelector('[data-testid="at-line-container"]');
-    const atLineRect = elementToRect(atLineEl);
-    cachedAtLineRectRef.current = isFullscreenOrOffscreenRect(atLineRect, viewport)
-      ? null
-      : atLineRect;
-
-    if (speechBoxRef.current) {
-      const boxRect = speechBoxRef.current.getBoundingClientRect();
-      if (boxRect.width > 40 && boxRect.height > 28) {
-        cachedBoxSizeRef.current = { width: boxRect.width, height: boxRect.height };
-      }
-    }
+    boxEl.style.transform = `translate3d(${Math.round(placed.x)}px, ${Math.round(placed.y)}px, 0)`;
+    boxEl.dataset.placement = placed.placement;
   }, [isEmbeddedVisual]);
 
-  const computeObstacles = useCallback((): Rect[] => {
-    const obstacles: Rect[] = [];
-    if (cachedGuidedRectRef.current) obstacles.push(cachedGuidedRectRef.current);
-    if (cachedContainerRectRef.current) {
-      obstacles.push(cachedContainerRectRef.current);
-    } else if (cachedActiveElRectRef.current) {
-      obstacles.push(cachedActiveElRectRef.current);
-    }
-    if (!cachedGuidedRectRef.current && cachedAtLineRectRef.current) {
-      obstacles.push(cachedAtLineRectRef.current);
-    }
-    return obstacles;
-  }, []);
-
-  const updateSpeechBoxTransform = useCallback(
-    (forceImmediate = false) => {
-      const boxEl = speechBoxRef.current;
-      if (!boxEl || typeof window === 'undefined') return;
-
-      const reduced = forceImmediate || getEffectiveReducedMotion(prefsRef.current);
-      const step = stepSpeechBoxPosition({
-        state: speechMotionStateRef.current,
-        atomPos: lightRef.current,
-        boxSize: cachedBoxSizeRef.current,
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        obstacleRects: computeObstacles(),
-        gap: 28,
-        viewportMargin: 12,
-        now: Date.now(),
-        reducedMotion: reduced,
-      });
-
-      speechMotionStateRef.current = step.state;
-      if (step.changed || !boxEl.style.transform) {
-        boxEl.style.transform = `translate3d(${Math.round(step.state.x)}px, ${Math.round(step.state.y)}px, 0)`;
-        boxEl.dataset.placement = step.state.placement;
-      }
-    },
-    [computeObstacles],
-  );
-
-  // Sync ATOM preferences, OS reduced-motion, and AtomWelcome ceremony suppression
   useEffect(() => {
     const syncPrefs = (next: AtomPreferences) => {
       prefsRef.current = next;
@@ -542,14 +370,10 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     const focused = focusedTargetRef.current;
 
     const isHoveringSource = Boolean(
-      hovered &&
-        source &&
-        (hovered === source || source.contains(hovered)),
+      hovered && source && (hovered === source || source.contains(hovered)),
     );
     const isFocusingSource = Boolean(
-      focused &&
-        source &&
-        (focused === source || source.contains(focused)),
+      focused && source && (focused === source || source.contains(focused)),
     );
 
     return shouldKeepContextualBubbleVisible({
@@ -679,7 +503,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     [announcePolite, ceremonySuppressed, clearHideTimers, isEmbeddedVisual],
   );
 
-  // Subscribe to single speech bus, guided targets, and Accessibility controls (skip in visualOnly mode)
+  // Subscribe to tour, direct speech bus, and accessibility controls
   useEffect(() => {
     if (isEmbeddedVisual) return;
 
@@ -688,9 +512,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       setTourBubble(bubble);
       if (bubble) {
         setBoxPhase('visible');
-      }
-      window.setTimeout(() => refreshCachedRects(), 20);
-      if (bubble) {
         lastSpokenTextRef.current = {
           speaker: bubble.speaker || 'Atom',
           text: bubble.text,
@@ -698,16 +519,17 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         announcePolite(bubble.text);
         speakWithWebSpeech(bubble.text, prefsRef.current);
       }
+      window.setTimeout(() => {
+        updateHintPosition();
+        if (bubble?.highlightSelector && !document.querySelector(bubble.highlightSelector)) {
+          window.setTimeout(() => updateHintPosition(), 140);
+        }
+      }, 24);
     });
 
     const unsubSpeech = registerBubbleCallback((text) => {
       if (!text) return;
       publishContextualSpeech('Atom', text, 'status', { announce: false });
-    });
-
-    const unsubGuided = registerGuidedTargetCallback((target) => {
-      guidedTargetRef.current = target;
-      window.setTimeout(() => refreshCachedRects(), 20);
     });
 
     const unsubCommands = registerAtomCommandCallbacks({
@@ -720,52 +542,37 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
             ttlMs: ATOM_STATUS_DISMISS_MS,
             forceEvenInTour: false,
           });
-        } else {
-          publishContextualSpeech(
-            'Atom',
-            'I am accompanying you as an assistive guide. Focus or hover any interactive control for details.',
-            'status',
-            { announce: true, ttlMs: ATOM_STATUS_DISMISS_MS },
-          );
         }
       },
       onExplainCurrent: (explicitTarget) => {
         if (!prefsRef.current.enabled) return;
         const target =
           (explicitTarget instanceof HTMLElement && document.contains(explicitTarget)
-            ? findContextualTarget(explicitTarget) || explicitTarget
+            ? findHintTarget(explicitTarget) || explicitTarget
             : null) ||
-          findContextualTarget(document.activeElement) ||
+          findHintTarget(document.activeElement) ||
+          findFocusableControl(document.activeElement) ||
           activeElementRef.current ||
-          findContextualTarget(document.querySelector('[data-atom-id]'));
+          findHintTarget(document.querySelector('[data-atom-id]'));
 
         if (!target) {
           publishContextualSpeech(
             'Atom',
-            'Move focus with Tab or hover an interactive control and I will explain its purpose.',
+            'Focus or hover an element with a hint to hear more context.',
             'contextual',
             { announce: true, ttlMs: ATOM_STATUS_DISMISS_MS, bindingMode: 'status' },
           );
           return;
         }
 
-        const outerContainer = resolveOuterContainer(target);
-        activeElementRef.current = target;
-        activeContainerRef.current = outerContainer;
         focusedTargetRef.current = target;
-        refreshCachedRects();
-
         const ctx = resolveElementContext(probeDomElement(target));
         if (!ctx) {
           publishContextualSpeech(
             'Atom',
-            'This control does not expose additional metadata beyond its visible label.',
+            'This control uses its own visible label — no extra context needed.',
             'contextual',
-            {
-              announce: true,
-              ttlMs: ATOM_STATUS_DISMISS_MS,
-              bindingMode: 'status',
-            },
+            { announce: true, ttlMs: ATOM_STATUS_DISMISS_MS, bindingMode: 'status', sourceElement: target },
           );
           return;
         }
@@ -775,7 +582,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
           announce: true,
           bindingMode: 'focus',
           sourceElement: target,
-          sourceContainer: outerContainer,
           elementKey: ctx.key,
         });
       },
@@ -784,65 +590,11 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     return () => {
       unsubTour();
       unsubSpeech();
-      unsubGuided();
       unsubCommands();
     };
-  }, [announcePolite, clearHideTimers, isEmbeddedVisual, publishContextualSpeech, refreshCachedRects]);
+  }, [announcePolite, clearHideTimers, isEmbeddedVisual, publishContextualSpeech, updateHintPosition]);
 
-  // Surface BRE alignment degradation transitions exclusively through the unified speech box
-  useEffect(() => {
-    if (isEmbeddedVisual) return;
-    const prev = prevBreStatusRef.current;
-    prevBreStatusRef.current = alignmentStatus;
-    if (prev === alignmentStatus) return;
-
-    if (alignmentStatus === 'CRITICAL') {
-      publishContextualSpeech(
-        'Atom · Guidance',
-        'Take your time — pause for a moment or adjust Motion in ATOM Accessibility Controls.',
-        'status',
-        { announce: true, ttlMs: 9000 },
-      );
-    } else if (alignmentStatus === 'DECAYING') {
-      publishContextualSpeech(
-        'Atom · Guidance',
-        'Interaction load is rising. ATOM can stay parked along the perimeter while you focus.',
-        'status',
-        { announce: false, ttlMs: 7500 },
-      );
-    }
-  }, [alignmentStatus, isEmbeddedVisual, publishContextualSpeech]);
-
-  // Brief non-intrusive welcome only once if tour is completed
-  useEffect(() => {
-    if (isEmbeddedVisual || welcomeShownRef.current) return;
-    welcomeShownRef.current = true;
-    const timer = window.setTimeout(() => {
-      if (
-        tourBubbleRef.current ||
-        contextualBubbleRef.current ||
-        !prefsRef.current.enabled ||
-        !prefsRef.current.contextualAssistance
-      ) {
-        return;
-      }
-      const alreadyToured =
-        typeof window !== 'undefined' &&
-        window.localStorage.getItem('atom_onboarding_completed') === '1';
-      if (!alreadyToured) return;
-
-      publishContextualSpeech(
-        'Atom',
-        'Welcome back. Press Alt+Shift+A anytime to explain the focused control.',
-        'welcome',
-        { announce: false, ttlMs: 6500 },
-      );
-    }, 1600);
-
-    return () => window.clearTimeout(timer);
-  }, [isEmbeddedVisual, publishContextualSpeech]);
-
-  // Track pointer movement, focus, hover, async validation errors, and dynamic state mutations
+  // Curated hint hover, focus, validation/auth error tracking, and clean dismissal
   useEffect(() => {
     if (!prefs.enabled || isEmbeddedVisual || ceremonySuppressed) return;
 
@@ -855,21 +607,12 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       const currentPrefs = prefsRef.current;
       if (!currentPrefs.enabled) return;
       if (!bypassAssistToggle && !currentPrefs.contextualAssistance) return;
-
-      const outerContainer = resolveOuterContainer(el);
-      activeElementRef.current = el;
-      activeContainerRef.current = outerContainer;
-      refreshCachedRects();
-
-      // Never overwrite an active tour beat visually or vocally with passive commentary
-      if (tourBubbleRef.current && !bypassAssistToggle) {
-        return;
-      }
-
+      if (tourBubbleRef.current && !bypassAssistToggle) return;
       if (!bypassAssistToggle && interaction === 'hover' && currentPrefs.frequency === 'minimal') {
         return;
       }
 
+      activeElementRef.current = el;
       const ctx = resolveElementContext(probeDomElement(el));
       if (!ctx) return;
 
@@ -882,16 +625,14 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       });
 
       const activeBubble = contextualBubbleRef.current;
-      const alreadyShowingSameState = Boolean(
+      if (
         activeBubble &&
-          activeBubble.sourceElement === el &&
-          activeBubble.elementKey === ctx.key &&
-          activeBubble.kind === (effectiveKind === 'error' ? 'error' : 'contextual'),
-      );
-
-      // Avoid repeating the same hovered element if its card is already displayed for it,
-      // but always allow immediate clean handoff when moving onto a distinct element.
-      if (alreadyShowingSameState && !decision.speak && !bypassAssistToggle) {
+        activeBubble.sourceElement === el &&
+        activeBubble.elementKey === ctx.key &&
+        activeBubble.kind === (effectiveKind === 'error' ? 'error' : 'contextual') &&
+        !decision.speak &&
+        !bypassAssistToggle
+      ) {
         cancelPendingHide();
         return;
       }
@@ -924,14 +665,12 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
             decision.speak && (effectiveKind === 'focus' || effectiveKind === 'error'),
           bindingMode,
           sourceElement: el,
-          sourceContainer: outerContainer,
           elementKey: ctx.key,
         },
       );
     };
 
     let hoverTimer: number | null = null;
-    let rectPollTimer: number | null = null;
     let observedScope: HTMLElement | null = null;
     let stateObserver: MutationObserver | null = null;
 
@@ -946,7 +685,8 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         const invalidField = nextScope.querySelector<HTMLElement>('[aria-invalid="true"]');
         const targetEl =
           (alertText && invalidField && document.contains(invalidField) ? invalidField : null) ||
-          activeElementRef.current;
+          activeElementRef.current ||
+          findFocusableControl(document.activeElement);
         if (!targetEl || !document.contains(targetEl)) return;
         if (alertText) {
           commentaryCtrlRef.current.reset();
@@ -967,15 +707,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     };
 
     const onMouseOver = (event: MouseEvent) => {
-      const gravityTarget = findHoverGravityContainer(event.target);
-      hoveredCardElRef.current = gravityTarget;
-      if (gravityTarget) {
-        refreshCachedRects();
-      } else {
-        cachedHoveredCardRectRef.current = null;
-      }
-
-      const target = findContextualTarget(event.target);
+      const target = findHintTarget(event.target);
       if (!target) return;
       hoveredTargetRef.current = target;
 
@@ -1009,58 +741,28 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     };
 
     const onMouseOut = (event: MouseEvent) => {
-      if (
-        hoveredCardElRef.current &&
-        (!(event.relatedTarget instanceof Node) ||
-          !hoveredCardElRef.current.contains(event.relatedTarget))
-      ) {
-        const nextHover = findHoverGravityContainer(event.relatedTarget);
-        hoveredCardElRef.current = nextHover;
-        if (nextHover) {
-          refreshCachedRects();
-        } else {
-          cachedHoveredCardRectRef.current = null;
-        }
-      }
-
       const currentHovered = hoveredTargetRef.current;
       if (
         currentHovered &&
         event.relatedTarget instanceof Node &&
         currentHovered.contains(event.relatedTarget)
       ) {
-        const innerTarget = findContextualTarget(event.relatedTarget);
-        if (!innerTarget || innerTarget === currentHovered) {
-          return;
-        }
+        return;
       }
 
-      const nextContextual = findContextualTarget(event.relatedTarget);
-      if (!nextContextual) {
+      const nextTarget = findHintTarget(event.relatedTarget);
+      if (!nextTarget) {
         hoveredTargetRef.current = null;
         if (hoverTimer !== null) {
           window.clearTimeout(hoverTimer);
           hoverTimer = null;
         }
-      } else if (nextContextual !== currentHovered) {
-        hoveredTargetRef.current = nextContextual;
+      } else if (nextTarget !== currentHovered) {
+        hoveredTargetRef.current = nextTarget;
         if (hoverTimer !== null) {
           window.clearTimeout(hoverTimer);
           hoverTimer = null;
         }
-      }
-
-      const target = findContextualTarget(event.target);
-      if (target && target === activeElementRef.current) {
-        activeElementRef.current = null;
-        cachedActiveElRectRef.current = null;
-      }
-      const focusedInsideContainer =
-        document.activeElement instanceof Node &&
-        activeContainerRef.current?.contains(document.activeElement);
-      if (!focusedInsideContainer) {
-        activeContainerRef.current = null;
-        cachedContainerRectRef.current = null;
       }
 
       reconcileContextualVisibility();
@@ -1075,12 +777,27 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         cancelPendingHide();
         return;
       }
-      const target = findContextualTarget(event.target);
-      if (!target) return;
-      focusedTargetRef.current = target;
-      cancelPendingHide();
-      attachStateObserver(target);
-      evaluateElement(target, 'focus');
+
+      const focusControl = findFocusableControl(event.target);
+      if (focusControl) {
+        activeElementRef.current = focusControl;
+        attachStateObserver(focusControl);
+      }
+
+      const hintTarget = findHintTarget(event.target);
+      if (hintTarget) {
+        focusedTargetRef.current = hintTarget;
+        cancelPendingHide();
+        evaluateElement(hintTarget, 'focus');
+      } else if (
+        focusControl &&
+        (focusControl.getAttribute('aria-invalid') === 'true' ||
+          focusControl.getAttribute('aria-busy') === 'true')
+      ) {
+        focusedTargetRef.current = focusControl;
+        cancelPendingHide();
+        evaluateElement(focusControl, 'focus');
+      }
     };
 
     const onFocusOut = () => {
@@ -1089,13 +806,10 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         speechCardEngagedRef.current = Boolean(
           activeEl instanceof Element && activeEl.closest('[data-testid="atom-speech-box"]'),
         );
-        const focusedContextual = findContextualTarget(activeEl);
-        focusedTargetRef.current = focusedContextual;
-        if (!focusedContextual) {
+        const focusedHint = findHintTarget(activeEl);
+        focusedTargetRef.current = focusedHint;
+        if (!findFocusableControl(activeEl)) {
           activeElementRef.current = null;
-          activeContainerRef.current = null;
-          cachedActiveElRectRef.current = null;
-          cachedContainerRectRef.current = null;
         }
         reconcileContextualVisibility();
       }, 60);
@@ -1108,9 +822,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         const activeBubble = contextualBubbleRef.current;
         const insideSpeechBox = Boolean(targetNode && speechBoxRef.current?.contains(targetNode));
         const insideSource = Boolean(
-          targetNode &&
-            (activeBubble?.sourceElement?.contains(targetNode) ||
-              activeBubble?.sourceContainer?.contains(targetNode)),
+          targetNode && activeBubble?.sourceElement?.contains(targetNode),
         );
         if (!insideSpeechBox && !insideSource) {
           hoveredTargetRef.current = null;
@@ -1125,7 +837,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     };
 
     const onInputOrInvalid = (event: Event) => {
-      const target = findContextualTarget(event.target);
+      const target = findFocusableControl(event.target);
       if (!target) return;
       let isUserInvalid = false;
       try {
@@ -1146,7 +858,9 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       if (event.altKey && event.shiftKey && (event.key === 'a' || event.key === 'A')) {
         event.preventDefault();
         const target =
-          findContextualTarget(document.activeElement) || activeElementRef.current;
+          findHintTarget(document.activeElement) ||
+          findFocusableControl(document.activeElement) ||
+          activeElementRef.current;
         if (target) {
           commentaryCtrlRef.current.reset();
           evaluateElement(target, 'focus', true);
@@ -1154,7 +868,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       }
     };
 
-    const onViewportChange = () => refreshCachedRects();
+    const onViewportChange = () => updateHintPosition();
 
     document.addEventListener('mouseover', onMouseOver, true);
     document.addEventListener('mouseout', onMouseOut, true);
@@ -1163,18 +877,11 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('invalid', onInputOrInvalid, true);
     document.addEventListener('scroll', onViewportChange, { capture: true, passive: true });
+    window.addEventListener('resize', onViewportChange);
     window.addEventListener('keydown', onKeyDown);
-
-    // Lightweight 180ms rect refresh ONLY while tracking an active/guided element
-    rectPollTimer = window.setInterval(() => {
-      if (activeElementRef.current || activeContainerRef.current || tourBubbleRef.current || guidedTargetRef.current) {
-        refreshCachedRects();
-      }
-    }, 180);
 
     return () => {
       if (hoverTimer !== null) window.clearTimeout(hoverTimer);
-      if (rectPollTimer !== null) window.clearInterval(rectPollTimer);
       stateObserver?.disconnect();
       document.removeEventListener('mouseover', onMouseOver, true);
       document.removeEventListener('mouseout', onMouseOut, true);
@@ -1183,6 +890,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('invalid', onInputOrInvalid, true);
       document.removeEventListener('scroll', onViewportChange, true);
+      window.removeEventListener('resize', onViewportChange);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [
@@ -1192,11 +900,11 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     prefs.enabled,
     publishContextualSpeech,
     reconcileContextualVisibility,
-    refreshCachedRects,
     scheduleContextualFadeOut,
+    updateHintPosition,
   ]);
 
-  // Smoothly fade out expired status, welcome, or touch bubbles unless user is reading the card
+  // Smoothly fade out transient status or touch bubbles unless user is reading the card
   useEffect(() => {
     if (isEmbeddedVisual || !contextualBubble?.expiresAt) return;
     const remaining = Math.max(120, contextualBubble.expiresAt - Date.now());
@@ -1207,7 +915,19 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     return () => window.clearTimeout(timer);
   }, [contextualBubble, isEmbeddedVisual, scheduleContextualFadeOut]);
 
-  // Observe speechBox size changes without polling getBoundingClientRect in rAF
+  const activeBoxVisible =
+    !isEmbeddedVisual &&
+    !ceremonySuppressed &&
+    prefs.enabled &&
+    prefs.showSpeechBox &&
+    (tourBubble !== null || contextualBubble !== null);
+
+  // Recompute steady target-anchored position only when card content or size changes
+  useLayoutEffect(() => {
+    if (!activeBoxVisible) return;
+    updateHintPosition();
+  }, [activeBoxVisible, tourBubble?.id, contextualBubble?.id, updateHintPosition]);
+
   useEffect(() => {
     const el = speechBoxRef.current;
     if (!el || typeof ResizeObserver !== 'function') return;
@@ -1217,31 +937,14 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       const { width, height } = entry.contentRect;
       if (width > 40 && height > 28) {
         cachedBoxSizeRef.current = { width, height };
-        updateSpeechBoxTransform();
+        updateHintPosition();
       }
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [tourBubble, contextualBubble, updateSpeechBoxTransform]);
+  }, [tourBubble, contextualBubble, updateHintPosition]);
 
-  // Immediate pre-paint positioning for speech box + directional pointer dot (prevents 1-frame flash)
-  const activeBoxVisible =
-    !isEmbeddedVisual &&
-    !ceremonySuppressed &&
-    prefs.enabled &&
-    prefs.showSpeechBox &&
-    (tourBubble !== null || contextualBubble !== null);
-
-  useLayoutEffect(() => {
-    if (!activeBoxVisible) {
-      speechMotionStateRef.current.initialized = false;
-      return;
-    }
-    refreshCachedRects();
-    updateSpeechBoxTransform(!speechMotionStateRef.current.initialized);
-  }, [activeBoxVisible, tourBubble?.id, contextualBubble?.id, refreshCachedRects, updateSpeechBoxTransform]);
-
-  // Main animation / visual rendering loop (restored mix-blend-mode: difference white point-of-light)
+  // Independent, natural floating ATOM animation (white difference-blend core + particle halo)
   useEffect(() => {
     if ((!prefs.enabled && !isEmbeddedVisual) || ceremonySuppressed) return;
 
@@ -1305,35 +1008,14 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       if (particlesRef.current.length === 0) {
         initializeParticles();
       }
-      refreshCachedRects();
     };
 
     resize();
-
-    const onPointerMove = (event: MouseEvent | PointerEvent) => {
-      if (isEmbeddedVisual) return;
-      mouseRef.current = { x: event.clientX, y: event.clientY };
-      lastMouseMoveRef.current = Date.now();
-      const hoverTarget = findHoverGravityContainer(event.target);
-      if (hoverTarget !== hoveredCardElRef.current) {
-        hoveredCardElRef.current = hoverTarget;
-        if (hoverTarget) {
-          refreshCachedRects();
-        } else {
-          cachedHoveredCardRectRef.current = null;
-        }
-      }
-    };
-
     window.addEventListener('resize', resize);
-    if (!isEmbeddedVisual) {
-      window.addEventListener('mousemove', onPointerMove, { passive: true });
-      window.addEventListener('pointermove', onPointerMove, { passive: true });
-    }
 
     let rafId = 0;
 
-    const drawStaticFrame = () => {
+    const drawFrame = () => {
       ctx.clearRect(0, 0, cssWidth, cssHeight);
 
       const fogSize = alignmentScoreRef.current < -20 ? 45 : 30;
@@ -1358,9 +1040,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         const alpha = (p.life / p.maxLife) * lightIntensity;
-        const dx = p.x - lightRef.current.x;
-        const dy = p.y - lightRef.current.y;
-        const dist = Math.hypot(dx, dy);
+        const dist = Math.hypot(p.x - lightRef.current.x, p.y - lightRef.current.y);
         if (dist >= 50) continue;
         const proximityAlpha = Math.max(0, 1 - dist / 50);
         ctx.globalAlpha = Math.min(1, alpha * proximityAlpha * 0.9);
@@ -1389,83 +1069,30 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       }
     };
 
-    drawFrameRef.current = drawStaticFrame;
+    drawFrameRef.current = drawFrame;
 
     const stepMotion = () => {
       const currentPrefs = prefsRef.current;
       const reducedMotion = getEffectiveReducedMotion(currentPrefs);
       const paused = currentPrefs.movementPaused && !isEmbeddedVisual;
       const now = Date.now();
-      const idleNow = !isEmbeddedVisual && now - lastMouseMoveRef.current > 3200;
-
-      if (!isEmbeddedVisual && idleNow !== isIdleRef.current) {
-        isIdleRef.current = idleNow;
-        onIdleChange?.(idleNow);
-      }
-
-      const viewport = { width: cssWidth, height: cssHeight };
-      const guidedRect = cachedGuidedRectRef.current;
-      const hoverActive = Boolean(
-        !isEmbeddedVisual &&
-          cachedHoveredCardRectRef.current &&
-          hoveredCardElRef.current &&
-          document.contains(hoveredCardElRef.current),
-      );
-
-      if (hoverActive) {
-        hoverGravityAlphaRef.current = Math.min(1, hoverGravityAlphaRef.current + 0.08);
-      } else {
-        hoverGravityAlphaRef.current = Math.max(0, hoverGravityAlphaRef.current - 0.06);
-      }
 
       if (!paused) {
         let destX = lightRef.current.x;
         let destY = lightRef.current.y;
-        let lerpFactor = reducedMotion ? 0.04 : 0.025;
+        let lerpFactor = 0.018;
 
         if (lockTargetRef.current) {
           destX = lockTargetRef.current.x;
           destY = lockTargetRef.current.y;
           lerpFactor = reducedMotion ? 0.08 : 0.04;
-        } else if (guidedRect && !guidedTargetRef.current?.paused) {
-          const guidedEdge = computeGuidedTargetEdgePosition({
-            targetRect: guidedRect,
-            viewport,
-            margin: 28,
-            viewportMargin: 32,
-          });
-          const orbitScale = reducedMotion ? 3 : 10;
-          destX = guidedEdge.x + Math.cos(now * 0.0014) * orbitScale;
-          destY = guidedEdge.y + Math.sin(now * 0.0011) * orbitScale;
-          lerpFactor = reducedMotion ? 0.06 : 0.038;
-        } else if (idleNow || isEmbeddedVisual) {
-          const angle = (now * 0.00028) % (Math.PI * 2);
-          const radius = reducedMotion ? 16 : Math.min(130, Math.min(cssWidth, cssHeight) * 0.16);
-          destX = cssWidth / 2 + Math.cos(angle) * radius;
-          destY = cssHeight * 0.4 + Math.sin(angle * 0.7) * (radius * 0.55);
-          lerpFactor = reducedMotion ? 0.025 : 0.018;
         } else {
-          const waveX = reducedMotion ? 0 : Math.cos(now * 0.0013) * 14;
-          const waveY = reducedMotion ? 0 : Math.sin(now * 0.001) * 10;
-          destX = mouseRef.current.x + 22 + waveX;
-          destY = mouseRef.current.y - 22 + waveY;
-          lerpFactor = reducedMotion ? 0.05 : 0.025;
-        }
-
-        if (!lockTargetRef.current && !(guidedRect && !guidedTargetRef.current?.paused)) {
-          const activeHoverRect =
-            hoverGravityAlphaRef.current > 0.01 ? cachedHoveredCardRectRef.current : null;
-          const gravityPos = computeFloatingGravityInfluence({
-            baseFloatPos: { x: destX, y: destY },
-            hoveredRect: activeHoverRect,
-            cursorPos: mouseRef.current,
-            viewport,
-            gravityStrength: (reducedMotion ? 0.28 : 0.42) * hoverGravityAlphaRef.current,
-            edgeClearance: 24,
-            viewportMargin: 24,
-          });
-          destX = gravityPos.x;
-          destY = gravityPos.y;
+          const angle = (now * 0.00024) % (Math.PI * 2);
+          const rx = reducedMotion ? 16 : Math.min(130, cssWidth * 0.14);
+          const ry = reducedMotion ? 10 : Math.min(72, cssHeight * 0.09);
+          destX = cssWidth / 2 + Math.cos(angle) * rx;
+          destY = cssHeight * 0.44 + Math.sin(angle * 0.7) * ry;
+          lerpFactor = reducedMotion ? 0.015 : 0.018;
         }
 
         const maxX = Math.max(24, cssWidth - 24);
@@ -1507,11 +1134,7 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         }
       }
 
-      drawStaticFrame();
-
-      if (!isEmbeddedVisual && speechBoxRef.current) {
-        updateSpeechBoxTransform();
-      }
+      drawFrame();
     };
 
     const animate = () => {
@@ -1525,10 +1148,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
       drawFrameRef.current = null;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
-      if (!isEmbeddedVisual) {
-        window.removeEventListener('mousemove', onPointerMove);
-        window.removeEventListener('pointermove', onPointerMove);
-      }
     };
   }, [
     prefs.enabled,
@@ -1539,9 +1158,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     particleCount,
     lightIntensity,
     fogDensity,
-    onIdleChange,
-    refreshCachedRects,
-    updateSpeechBoxTransform,
   ]);
 
   if (isEmbeddedVisual) {
@@ -1573,7 +1189,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         style={{ mixBlendMode: 'difference' }}
       />
 
-      {/* Polite screen reader announcements ONLY for meaningful guidance changes */}
       <div
         role="status"
         aria-live="polite"
@@ -1583,7 +1198,6 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
         {liveAnnouncement}
       </div>
 
-      {/* Single authoritative translucent speech box anchored to ATOM */}
       {activeBoxVisible && (
         <div
           ref={speechBoxRef}
