@@ -6,6 +6,7 @@ import ContextMenu from "./ContextMenu";
 import MatrixRain from "./MatrixRain";
 import Taskbar from "./Taskbar";
 import SphereImageGrid from "./SphereImageGrid";
+import { AtomPresence } from "./AtomPresence";
 
 import { PortalLayout } from "./PortalLayout";
 import SpeedBumpTaskbar from "./SpeedBumpTaskbar";
@@ -394,6 +395,10 @@ const Desktop: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             handleAgentClick(agent);
           }}
         />
+
+        {/* Atom: intelligence (AtomPresence) mounted once; FlowingLight is mounted globally in App.tsx.
+            Desktop only renders on a subdomain OS, never on the landing gateway. */}
+        <AtomPresence />
       </main>
     </PortalLayout>
   );
