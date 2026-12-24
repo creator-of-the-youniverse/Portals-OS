@@ -57,3 +57,5 @@ tests/*.built.cjs
 scripts/discord/discord-ids.json
 
 
+
+.git_disabled/
