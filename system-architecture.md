@@ -272,6 +272,8 @@ To prevent namespace squatting and establish a healthy, high-value ecosystem:
 2. **Restricted Handle Claiming**: Users cannot arbitrarily claim multiple names in the `@` line without purchasing handle claim allocations.
 3. **Claim Packs**: Users wishing to build multiple brands, reserve family handles, or manage client Youniverses purchase verified Claim Packs:
 
+> **Pricing unresolved:** the claim-pack prices below do not match the shipped checkout (`PACK_CONFIG` in `api/stripe/[action].ts`: 3 / 5 / 10 / 50 handles at $9 / $19 / $39 / $99 **per month**). Do not quote this table until a product decision is made.
+
 | Claim Allocation | Price | Target Use Case |
 |---|---|---|
 | **1st Youniverse** | **$0 (Free)** | Every new creator starting from zero |

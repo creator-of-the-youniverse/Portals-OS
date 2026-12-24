@@ -153,8 +153,17 @@ Visitor lands at itsyouonline.com
 - Exactly one (1) free Youniverse per verified human email.
 - Full access to Portals OS desktop, Atom companion, offline Books OS local vault, and community radio.
 
-### 7.2 Founding Youniverse ($200 Founding Member Tier)
-- Unlocks permanent Founding Angel status, priority LLM inference, early access to new agent PWAs, and exclusive sovereign radio capabilities.
+### 7.2 Founding Membership Tiers
+| Tier | Level | Price (one-time, USD) |
+|---|---|---|
+| Founding Angel | 1 | $100 |
+| Founding Archangel | 2 | $250 |
+| Founding Cherubim | 3 | $500 |
+
+Source of truth: `lib/foundingTiersCatalog.ts` (display) and `lib/foundingTiersServer.ts` (verified Stripe catalog).
+
+- One-time purchase, no recurring billing, no equity. Upgrades between tiers are not yet enabled.
+- Benefits are limited to verified capabilities (see §15.2).
 - Integrated via Stripe webhooks with idempotent reconciliation.
 
 ### 7.3 Genesis 001
@@ -383,7 +392,15 @@ The topology is part of the **identity and sovereignty architecture**, not merel
 - Full commercial rules must reconcile: human-level identity, Homeverse replacement, relinquishment, additional Youniverses, ownership verification, and paid offerings.
 - Exact commercial rules for additional Youniverses remain subject to explicit product decisions (**unresolved**).
 
-### 15.2 Founding Youniverse ($200)
+### 15.2 Founding Membership Tiers
+
+| Tier | Level | Price (one-time, USD) |
+|---|---|---|
+| Founding Angel | 1 | $100 |
+| Founding Archangel | 2 | $250 |
+| Founding Cherubim | 3 | $500 |
+
+Source of truth: `lib/foundingTiersCatalog.ts` (display) and `lib/foundingTiersServer.ts` (verified Stripe catalog).
 
 A real **product purchase** — not a donation, investment, or promise of future capabilities.
 

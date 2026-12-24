@@ -1341,7 +1341,15 @@ The exact commercial rules for additional Youniverses remain subject to explicit
 
 ## 21.2 Founding Youniverse
 
-The initial paid product is the **Founding Youniverse**, offered as a one-time $200 founding-member purchase.
+The initial paid product is the **Founding Youniverse**, offered as a one-time founding-member purchase in three tiers:
+
+| Tier | Level | Price (one-time, USD) |
+|---|---|---|
+| Founding Angel | 1 | $100 |
+| Founding Archangel | 2 | $250 |
+| Founding Cherubim | 3 | $500 |
+
+Source of truth: `lib/foundingTiersCatalog.ts` (display) and `lib/foundingTiersServer.ts` (verified Stripe catalog).
 
 It is a real product purchase, not a donation, investment, or promise of future capabilities.
 
