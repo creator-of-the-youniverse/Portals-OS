@@ -246,16 +246,16 @@ function makeMockStripeForPrice(priceId, productId, unitAmount) {
   };
 }
 
-test("1. Public offer page renders three tiers ($100, $250, $500) without legacy $200 or 500-cap copy", () => {
+test("1. Public offer page renders three tiers ($99, $249, $999) without legacy $200 or 500-cap copy", () => {
   const offerContent = fs.readFileSync("components/founding-angels/FoundingAngelsOffer.tsx", "utf8");
   const catalogContent = fs.readFileSync("lib/foundingTiersCatalog.ts", "utf8");
 
   assert.match(catalogContent, /Founding Angel/);
   assert.match(catalogContent, /Founding Archangel/);
   assert.match(catalogContent, /Founding Cherubim/);
-  assert.match(catalogContent, /\$100/);
-  assert.match(catalogContent, /\$250/);
-  assert.match(catalogContent, /\$500/);
+  assert.match(catalogContent, /\$99/);
+  assert.match(catalogContent, /\$249/);
+  assert.match(catalogContent, /\$999/);
 
   assert.doesNotMatch(offerContent, /\$200/, "Legacy $200 price must be removed");
   assert.doesNotMatch(offerContent, /500\s*Members|Editions\s*001|Strict\s*500\s*Cap/i, "Legacy 500-cap copy must be removed");
@@ -289,9 +289,9 @@ test("3. Authenticated purchase resolves trusted Stripe Price ID and returns Str
   process.env.STRIPE_SECRET_KEY = ["mock", "test", "key"].join("_");
   const { mockPool } = createMockDb();
   const mockStripe = makeMockStripeForPrice(
-    "price_1UgFX36Q96imWgeoziMdQxi3",
+    "price_1Uqs2Y6Q96imWgeoJGkVdZ7i",
     "prod_Vheq71qMXCYMbl",
-    25000
+    24900
   );
 
   const result = await createFoundingAngelCheckoutSession(
@@ -307,7 +307,7 @@ test("3. Authenticated purchase resolves trusted Stripe Price ID and returns Str
 
   assert.ok(result.orderId);
   assert.strictEqual(result.tier, "founding_archangel");
-  assert.strictEqual(result.amountCents, 25000);
+  assert.strictEqual(result.amountCents, 24900);
   assert.strictEqual(result.sessionId, "cs_test_success_123");
   assert.strictEqual(result.url, "https://checkout.stripe.com/pay/cs_test_success_123");
 });
@@ -323,9 +323,9 @@ test("4. Duplicate checkout submission is prevented when active order exists", a
   });
 
   const mockStripe = makeMockStripeForPrice(
-    "price_1UgFWb6Q96imWgeoPInV6gL1",
+    "price_1Uqs2X6Q96imWgeoSBGtoxhQ",
     "prod_VheqtyGR0nqCs5",
-    10000
+    9900
   );
 
   await assert.rejects(
@@ -350,9 +350,9 @@ test("5. Existing Founding member cannot purchase again or downgrade (returns 40
   });
 
   const mockStripe = makeMockStripeForPrice(
-    "price_1UgFWb6Q96imWgeoPInV6gL1",
+    "price_1Uqs2X6Q96imWgeoSBGtoxhQ",
     "prod_VheqtyGR0nqCs5",
-    10000
+    9900
   );
 
   await assert.rejects(
@@ -400,7 +400,7 @@ test("8. Pending fulfillment query returns status 'pending' without a member num
     id: "order_open_1",
     identity_id: "usr_test_verified_1",
     founding_tier: "founding_archangel",
-    amount_cents: 25000,
+    amount_cents: 24900,
     status: "open",
     stripe_checkout_session_id: "cs_pending_123",
     created_at: new Date(),
@@ -421,7 +421,7 @@ test("9. Confirmed fulfillment displays authoritative tier and permanent member 
     id: "order_paid_1",
     identity_id: "usr_test_verified_1",
     founding_tier: "founding_cherubim",
-    amount_cents: 50000,
+    amount_cents: 99900,
     status: "paid",
     stripe_checkout_session_id: "cs_confirmed_123",
     created_at: new Date(),
@@ -545,9 +545,9 @@ test("14. Existing Founding member in dispatcher maps to HTTP 409 already-member
   });
 
   const mockStripe = makeMockStripeForPrice(
-    "price_1UgFXV6Q96imWgeoU0pG95bi",
+    "price_1Uqs2Z6Q96imWgeoai4GKtFv",
     "prod_VherUKJrLMeat3",
-    50000
+    99900
   );
 
   await stripeHandler(req, res, {
@@ -588,9 +588,9 @@ test("15. Unrelated DB errors return HTTP 500", async () => {
   });
 
   const mockStripe = makeMockStripeForPrice(
-    "price_1UgFWb6Q96imWgeoPInV6gL1",
+    "price_1Uqs2X6Q96imWgeoSBGtoxhQ",
     "prod_VheqtyGR0nqCs5",
-    10000
+    9900
   );
 
   const failingPool = {

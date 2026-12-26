@@ -3,9 +3,9 @@
  *
  * Core Founding Memberships Commercial Engine
  * Supports the three one-time lifetime Founding tiers:
- *   - founding_angel      ($100 USD)
- *   - founding_archangel  ($250 USD)
- *   - founding_cherubim   ($500 USD)
+ *   - founding_angel      ($99 USD)
+ *   - founding_archangel  ($249 USD)
+ *   - founding_cherubim   ($999 USD)
  *
  * Enforces:
  *  - Two-table architecture (public.founding_angel_orders, public.founding_angel_memberships).
@@ -289,10 +289,57 @@ async function findExistingMembershipForPurchaseGuard(
 }
 
 /**
+ * Expires orders whose checkout window has passed (in case Stripe's expired
+ * webhook never arrived). An order with a Stripe session is released only once
+ * Stripe confirms that session can no longer be paid.
+ */
+async function releaseStaleCheckouts(
+  identityId: string,
+  stripe: any,
+  deps: ServiceDependencies
+): Promise<void> {
+  const stale = await withTransaction(deps, async (client) => {
+    const res = await client.query(
+      `SELECT id, stripe_checkout_session_id, checkout_expires_at FROM public.founding_angel_orders
+       WHERE identity_id = $1 AND status IN ('creating_session', 'open')
+         AND checkout_expires_at < NOW() - INTERVAL '5 minutes'`,
+      [identityId]
+    );
+    return res?.rows ?? [];
+  });
+
+  for (const order of stale) {
+    if (!order?.id) continue;
+    if (!(new Date(order.checkout_expires_at).getTime() < Date.now() - 5 * 60_000)) continue;
+    const sessionId = order.stripe_checkout_session_id;
+    if (sessionId) {
+      try {
+        await stripe.checkout.sessions.expire(sessionId);
+      } catch {
+        try {
+          const session = await stripe.checkout.sessions.retrieve(sessionId);
+          if (session?.status !== "expired") continue;
+        } catch {
+          continue;
+        }
+      }
+    }
+    await withTransaction(deps, async (client) => {
+      await client.query(
+        `UPDATE public.founding_angel_orders
+         SET status = 'expired', expired_at = NOW(), updated_at = NOW()
+         WHERE id = $1 AND status IN ('creating_session', 'open')`,
+        [order.id]
+      );
+    });
+  }
+}
+
+/**
  * 1. createFoundingAngelCheckoutSession
  *
  * Creates a one-time Stripe Checkout Session for one of the three paid Founding tiers
- * (founding_angel $100, founding_archangel $250, founding_cherubim $500).
+ * (founding_angel $99, founding_archangel $249, founding_cherubim $999).
  *
  * Strictly verifies the server-side Stripe Price before opening DB locks, checks
  * setup readiness and existing membership / active checkout guards under advisory lock
@@ -329,6 +376,9 @@ export async function createFoundingAngelCheckoutSession(
   const verifiedPrice = await resolveAndVerifyStripePriceForTier(deps.tier, stripe, env);
   const tierKey = verifiedPrice.tierConfig.key;
   const humanId = typeof deps.humanId === "string" && deps.humanId.trim() ? deps.humanId.trim() : null;
+
+  // Release this identity's abandoned checkouts so they cannot block a new one.
+  await releaseStaleCheckouts(identityId, stripe, deps);
 
   // Phase 1: DB Tx 1 (Short) - Setup readiness, duplicate-membership & active-checkout checks, intent order insert
   const order = await withTransaction(deps, async (client) => {
@@ -430,6 +480,8 @@ export async function createFoundingAngelCheckoutSession(
     session = await stripe.checkout.sessions.create(
       {
         mode: "payment",
+        // Stripe's minimum is 30 minutes; keep the session in step with the seat hold.
+        expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
         payment_method_types: ["card"],
         customer_creation: "always",
         line_items: [

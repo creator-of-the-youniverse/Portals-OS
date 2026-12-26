@@ -36,18 +36,47 @@ interface TierInventoryState {
 type InventoryState = Partial<Record<FoundingTierKey, TierInventoryState>>;
 
 const MEMBERSHIP_TERMS: string[] = [
-  "All three founding tiers provide lifetime founding membership.",
-  "Founding Angel: $100, limited to 700. Founding Archangel: $250, limited to 200. Founding Cherubim: $500, limited to 100.",
-  "The founding program is limited to 1,000 total memberships.",
-  "Each membership requires a single, one-time payment. There are no monthly fees or automatic renewals.",
-  "Founding designations and historical recognition are non-transferable.",
-  "Every eligible person receives one standard free Youniverse claim. Archangels receive three additional claims; Cherubim receive ten.",
+  "Founding Angel: $99, 700 places. Founding Archangel: $249, 200 places. Founding Cherubim: $999, 100 places. 1,000 places in total.",
+  "One payment. No automatic renewal.",
+  "Angel and Archangel include one year of core membership from the date of purchase. Afterwards membership is optional, at 50% off eligible future membership pricing for life. That future price has not been set.",
+  "Cherubim includes lifetime core membership: access to the core membership for as long as ItsYouOnline operates it.",
+  "Founding recognition and your founding number are permanent, whether or not you continue a membership.",
+  "Optional services, add-ons, paid upgrades and third-party costs are not included.",
+  "Youniverse name claims are subject to claim terms and availability. A claim does not automatically create a Youniverse.",
+  "Places and designations are non-transferable. Upgrades are not currently offered.",
   "Homeverse remains free for everyone.",
-  "Youniverse claims are subject to platform claim terms, availability, and applicable eligibility requirements.",
-  "Lifetime founding membership preserves the founding designation and the stated lifetime membership benefits. It does not automatically include every future paid product or service.",
-  "Development participation and feedback opportunities do not guarantee that suggestions will be implemented.",
   "Future undisclosed benefits are discretionary and subject to availability and official program announcements.",
-  "Membership does not grant company equity, profit-sharing, financial returns, or administrative ownership.",
+  "Membership does not grant company equity, profit-sharing, financial returns, employment or administrative ownership.",
+];
+
+const RIGHT_HAND_AREAS = [
+  "Youniverse mentorship and owner support",
+  "Technical expertise and troubleshooting",
+  "Creative and design assistance",
+  "Community support and administration",
+  "Constellation specialist groups",
+  "Marketplace development and operations",
+  "eCoverse development",
+  "Commerce and affiliate initiatives",
+  "Ecosystem operations and other designated projects",
+];
+
+const RIGHT_HAND_PRINCIPLES = [
+  "Invitation only. It cannot be bought.",
+  "All 1,000 founding members have equal eligibility for consideration.",
+  "Your founding tier does not determine eligibility, and Cherubim does not guarantee selection.",
+  "Skills, interests, contribution, trust, character and demonstrated ability matter.",
+  "Opportunities depend on real ecosystem needs and available roles.",
+  "Paid assignments, where offered, require a separate agreement.",
+];
+
+const FUTURE_CONCEPTS: Array<[string, string]> = [
+  ["Constellations", "Specialist groups working together on areas of the ecosystem."],
+  ["Youniverse mentorship", "Helping owners build and run their digital worlds."],
+  ["Marketplace", "Buying, selling and trading Youniverses."],
+  ["eCoverse", "Future experiences and participation."],
+  ["Commerce and affiliate", "Ways for owners to take part in commercial relationships."],
+  ["Summoned Angels", "Trusted specialists invited into a Youniverse under the owner's control."],
 ];
 
 interface FoundingAngelsOfferProps {
@@ -346,129 +375,7 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
     }
   };
 
-  return (
-    <PortalBackdrop>
-      <div className="w-full h-full overflow-y-auto overflow-x-hidden overscroll-y-contain z-20 relative">
-        {/* Soft atmospheric edge vignette preserving the luminous center portal */}
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_38%,rgba(4,6,12,0.18)_0%,rgba(4,6,12,0.68)_70%,rgba(3,4,9,0.9)_100%)]"
-        />
-
-        <div className="relative min-h-full w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-7 flex flex-col">
-          <div className="my-auto w-full flex flex-col gap-5 sm:gap-6">
-            {/* Top Utility Bar */}
-            <header className="w-full flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-              <button
-                type="button"
-                onClick={() => navigateTo("/")}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#05070d]/75 border border-white/12 backdrop-blur-md text-[11px] font-mono text-white/75 hover:text-white hover:border-white/25 transition-colors uppercase tracking-[0.14em]"
-              >
-                <ChevronRight className="w-3.5 h-3.5 rotate-180" />
-                <span>Return to Youniverse</span>
-              </button>
-
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#05070d]/80 border border-white/15 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,0.55)]">
-                {(isAuthenticated || sessionToken) ? (
-                  <>
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                    <span className="text-[11px] font-mono font-semibold tracking-[0.12em] text-white/85 uppercase">
-                      {handle ? `Authenticated · @${handle}` : "Authenticated Session"}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3 h-3 text-amber-300" />
-                    <span className="text-[11px] font-mono font-semibold tracking-[0.12em] text-white/75 uppercase">
-                      Free Homeverse Intact · Sign In to Claim
-                    </span>
-                  </>
-                )}
-              </div>
-            </header>
-
-            {/* Hero Section */}
-            <motion.section
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45 }}
-              className="relative mx-auto w-full max-w-3xl text-center px-3 py-3 sm:px-6 sm:py-4 rounded-3xl bg-[radial-gradient(ellipse_at_center,rgba(5,7,14,0.84)_0%,rgba(5,7,14,0.55)_60%,transparent_100%)]"
-            >
-              <div className="inline-flex items-center gap-2 px-3 py-1 mb-2.5 rounded-full bg-[#070a12]/80 border border-amber-300/30 backdrop-blur-md text-amber-200 shadow-[0_4px_20px_rgba(0,0,0,0.5)]">
-                <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                <span className="text-[10px] sm:text-[11px] font-mono font-semibold uppercase tracking-[0.16em]">
-                  1,000 Founding Members · Three Exclusive Tiers · One Extraordinary Beginning
-                </span>
-              </div>
-
-              <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-[-0.02em] uppercase bg-linear-to-b from-white via-white to-amber-100/85 bg-clip-text text-transparent drop-shadow-[0_4px_24px_rgba(0,0,0,0.9)] mb-2">
-                Become a Founding Angel of the Youniverse
-              </h1>
-
-              <p className="text-sm sm:text-base font-semibold text-amber-100/90 mb-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-                Before there was a Youniverse, there were the ones who believed.
-              </p>
-
-              <p className="text-xs sm:text-sm md:text-[15px] text-white/85 max-w-2xl mx-auto leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-                The internet gave us places to visit, platforms to use, and accounts to maintain. The Youniverse is a place of your own — built around your identity, under your control, where you establish the rules and become the CEO of your own digital existence. We&apos;re opening the doors to an exclusive founding generation of just {FOUNDING_PROGRAM.totalSeats.toLocaleString()} members.
-              </p>
-            </motion.section>
-
-            {/* Existing Member Status Banner */}
-            {hasExistingFoundingMembership && currentMembership && (
-              <motion.section
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                data-testid="existing-founding-member-banner"
-                className="w-full rounded-2xl border border-emerald-400/35 bg-[#061013]/88 backdrop-blur-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_14px_40px_rgba(0,0,0,0.65)]"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-400/15 border border-emerald-400/35 text-emerald-300">
-                    <CheckCircle2 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-mono font-bold uppercase tracking-[0.18em] text-emerald-300">
-                      Current Server-Verified Founding Membership
-                    </p>
-                    <p className="text-sm sm:text-base font-bold text-white mt-0.5">
-                      {currentMembership.tierLabel}
-                      {currentMembership.memberNumber
-                        ? ` · Member #${String(currentMembership.memberNumber).padStart(3, "0")}`
-                        : ""}
-                      {currentMembership.status === "suspended" ? " (Suspended — Dispute Active)" : ""}
-                    </p>
-                    <p className="text-xs text-white/75 mt-1">
-                      Duplicate purchases are disabled so you will not be charged again. Tier upgrades are not yet available.
-                    </p>
-                  </div>
-                </div>
-                <span className="self-start sm:self-center shrink-0 px-3 py-1 rounded-full bg-white/8 border border-white/15 text-[11px] font-mono uppercase tracking-wider text-white/80">
-                  Upgrades Unavailable
-                </span>
-              </motion.section>
-            )}
-
-            {/* Global Checkout Error Banner */}
-            <AnimatePresence>
-              {checkoutError && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="w-full p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-100 text-xs sm:text-sm flex items-start gap-2.5 backdrop-blur-xl"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-                  <span>{checkoutError}</span>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Three Founding Tier Cards */}
-            <section
-              aria-label="Founding Membership Tiers"
-              className="w-full grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch"
-            >
-              {FOUNDING_TIERS_DISPLAY.map((tier, index) => {
+  const renderTier = (tier: (typeof FOUNDING_TIERS_DISPLAY)[number], index: number) => {
                 const visual = TIER_VISUALS[tier.key];
                 const TierIcon = visual.Icon;
                 const isSelected = selectedTier === tier.key;
@@ -485,6 +392,94 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
                   loadingTier !== null ||
                   hasExistingFoundingMembership ||
                   isSoldOut;
+
+                const purchaseButton = (
+                      <button
+                        type="button"
+                        disabled={isDisabled}
+                        data-testid={`purchase-btn-${tier.key}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleInitiateCheckout(tier.key);
+                        }}
+                        className={`w-full min-h-[46px] px-4 py-2.5 rounded-xl font-bold uppercase tracking-[0.05em] text-xs border transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${visual.ctaClass}`}
+                      >
+                        {isPurchasingThis ? (
+                          <>
+                            <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                            <span>Preparing Checkout...</span>
+                          </>
+                        ) : hasExistingFoundingMembership ? (
+                          <span>
+                            {isCurrentTier ? "Current Tier Active" : "Already a Founding Member"}
+                          </span>
+                        ) : isSoldOut ? (
+                          <span>All {tier.seatCap} Places Claimed</span>
+                        ) : (isAuthenticated || sessionToken) ? (
+                          <>
+                            <span>
+                              Become {tier.shortName} — {tier.priceDisplay}
+                            </span>
+                            <ArrowRight className="w-4 h-4 shrink-0" />
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-4 h-4 shrink-0" />
+                            <span>
+                              Sign In to Claim — {tier.priceDisplay}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                );
+
+                if (tier.key === "founding_cherubim") {
+                  return (
+                    <section
+                      key={tier.key}
+                      aria-labelledby="founding-circle-heading"
+                      data-testid={`tier-card-${tier.key}`}
+                      className="relative w-full mt-8 sm:mt-12 overflow-hidden rounded-[2rem] border border-fuchsia-300/30 bg-[radial-gradient(ellipse_at_top,#2a0f45_0%,#0d0620_55%,#05030c_100%)] px-6 py-9 sm:px-12 sm:py-12 shadow-[0_30px_90px_rgba(88,28,135,0.45)]"
+                    >
+                      <div aria-hidden="true" className="absolute -top-40 left-1/2 -translate-x-1/2 h-[30rem] w-[30rem] rounded-full border border-fuchsia-200/10" />
+                      <div aria-hidden="true" className="absolute -top-56 left-1/2 -translate-x-1/2 h-[42rem] w-[42rem] rounded-full border border-fuchsia-200/5" />
+                      <div className="relative text-center mb-8">
+                        <p className="text-[11px] font-mono font-bold uppercase tracking-[0.3em] text-fuchsia-300 mb-3">The Founding Circle</p>
+                        <h2 id="founding-circle-heading" className="font-serif text-3xl sm:text-5xl text-white">Cherubim</h2>
+                        <p className="font-serif italic text-lg sm:text-xl text-fuchsia-100/90 mt-1">{tier.eyebrow}</p>
+                        <p className="mt-4 text-sm font-mono uppercase tracking-[0.18em] text-white/70">
+                          {tier.priceDisplay} USD · {tier.seatCap} places
+                          {tierInventory ? ` · ${tierInventory.seatsRemaining} remaining` : ""}
+                        </p>
+                      </div>
+                      <div className="relative grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12">
+                        <div className="font-serif text-base sm:text-lg text-white/85 leading-relaxed space-y-4">
+                          <p>{tier.tagline}</p>
+                          <p className="font-sans text-xs text-white/55">Cherubim does not include platform administrator rights, employment, financial returns, equity or ownership of the company. Feedback is welcomed; no suggestion is guaranteed to be built.</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-fuchsia-200 mb-3">{tier.inheritsFrom}</p>
+                          {tier.benefitSections.map((section) => (
+                            <div key={section.title} className="mb-5">
+                              <p className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-fuchsia-300 mb-2">{section.title}</p>
+                              <ul className="space-y-2.5">
+                                {section.items.map((benefit) => (
+                                  <li key={benefit} className="flex items-start gap-2.5 text-sm text-white/90">
+                                    <Crown className="w-4 h-4 shrink-0 mt-0.5 text-fuchsia-300" />
+                                    <span>{benefit}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+                          <p className="text-sm font-semibold italic text-white/80 mb-4">{tier.closingLine}</p>
+                          {purchaseButton}
+                          <p className="mt-2.5 text-[10px] font-mono text-white/50 text-center">{tier.disclaimerNote}</p>
+                        </div>
+                      </div>
+                    </section>
+                  );
+                }
 
                 return (
                   <motion.div
@@ -639,43 +634,7 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
 
                     {/* Action Area */}
                     <div className="relative z-10 pt-2">
-                      <button
-                        type="button"
-                        disabled={isDisabled}
-                        data-testid={`purchase-btn-${tier.key}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleInitiateCheckout(tier.key);
-                        }}
-                        className={`w-full min-h-[46px] px-4 py-2.5 rounded-xl font-bold uppercase tracking-[0.05em] text-xs border transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${visual.ctaClass}`}
-                      >
-                        {isPurchasingThis ? (
-                          <>
-                            <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                            <span>Preparing Checkout...</span>
-                          </>
-                        ) : hasExistingFoundingMembership ? (
-                          <span>
-                            {isCurrentTier ? "Current Tier Active" : "Already a Founding Member"}
-                          </span>
-                        ) : isSoldOut ? (
-                          <span>All {tier.seatCap} Places Claimed</span>
-                        ) : (isAuthenticated || sessionToken) ? (
-                          <>
-                            <span>
-                              Become {tier.shortName} — {tier.priceDisplay}
-                            </span>
-                            <ArrowRight className="w-4 h-4 shrink-0" />
-                          </>
-                        ) : (
-                          <>
-                            <Lock className="w-4 h-4 shrink-0" />
-                            <span>
-                              Sign In to Claim — {tier.priceDisplay}
-                            </span>
-                          </>
-                        )}
-                      </button>
+                      {purchaseButton}
 
                       <p className="mt-2.5 text-[10px] font-mono text-white/50 text-center">
                         {tier.disclaimerNote}
@@ -683,7 +642,175 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
                     </div>
                   </motion.div>
                 );
-              })}
+  };
+
+  return (
+    <PortalBackdrop>
+      <div className="w-full h-full overflow-y-auto overflow-x-hidden overscroll-y-contain z-20 relative">
+        {/* Soft atmospheric edge vignette preserving the luminous center portal */}
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_38%,rgba(4,6,12,0.18)_0%,rgba(4,6,12,0.68)_70%,rgba(3,4,9,0.9)_100%)]"
+        />
+
+        <div className="relative min-h-full w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-7 flex flex-col">
+          <div className="my-auto w-full flex flex-col gap-5 sm:gap-6">
+            {/* Top Utility Bar */}
+            <header className="w-full flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => navigateTo("/")}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#05070d]/75 border border-white/12 backdrop-blur-md text-[11px] font-mono text-white/75 hover:text-white hover:border-white/25 transition-colors uppercase tracking-[0.14em]"
+              >
+                <ChevronRight className="w-3.5 h-3.5 rotate-180" />
+                <span>Return to Youniverse</span>
+              </button>
+
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#05070d]/80 border border-white/15 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,0.55)]">
+                {(isAuthenticated || sessionToken) ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    <span className="text-[11px] font-mono font-semibold tracking-[0.12em] text-white/85 uppercase">
+                      {handle ? `Authenticated · @${handle}` : "Authenticated Session"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3 h-3 text-amber-300" />
+                    <span className="text-[11px] font-mono font-semibold tracking-[0.12em] text-white/75 uppercase">
+                      Free Homeverse Intact · Sign In to Claim
+                    </span>
+                  </>
+                )}
+              </div>
+            </header>
+
+            {/* Hero Section */}
+            <motion.section
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45 }}
+              className="relative mx-auto w-full max-w-3xl text-center px-3 py-3 sm:px-6 sm:py-4 rounded-3xl bg-[radial-gradient(ellipse_at_center,rgba(5,7,14,0.84)_0%,rgba(5,7,14,0.55)_60%,transparent_100%)]"
+            >
+              <div className="inline-flex items-center gap-2 px-3 py-1 mb-2.5 rounded-full bg-[#070a12]/80 border border-amber-300/30 backdrop-blur-md text-amber-200 shadow-[0_4px_20px_rgba(0,0,0,0.5)]">
+                <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                <span className="text-[10px] sm:text-[11px] font-mono font-semibold uppercase tracking-[0.16em]">
+                  1,000 Founding Members · Three Exclusive Tiers · One Extraordinary Beginning
+                </span>
+              </div>
+
+              <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-[-0.02em] uppercase bg-linear-to-b from-white via-white to-amber-100/85 bg-clip-text text-transparent drop-shadow-[0_4px_24px_rgba(0,0,0,0.9)] mb-2">
+                Become a Founding Angel of the Youniverse
+              </h1>
+
+              <p className="text-sm sm:text-base font-semibold text-amber-100/90 mb-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+                Before there was a Youniverse, there were the ones who believed.
+              </p>
+
+              <p className="text-xs sm:text-sm md:text-[15px] text-white/85 max-w-2xl mx-auto leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+                The internet gave us places to visit, platforms to use, and accounts to maintain. The Youniverse is a place of your own — built around your identity, under your control, where you establish the rules and become the CEO of your own digital existence. We&apos;re opening the doors to an exclusive founding generation of just {FOUNDING_PROGRAM.totalSeats.toLocaleString()} members.
+              </p>
+            </motion.section>
+
+            {/* Existing Member Status Banner */}
+            {hasExistingFoundingMembership && currentMembership && (
+              <motion.section
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                data-testid="existing-founding-member-banner"
+                className="w-full rounded-2xl border border-emerald-400/35 bg-[#061013]/88 backdrop-blur-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_14px_40px_rgba(0,0,0,0.65)]"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-400/15 border border-emerald-400/35 text-emerald-300">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-mono font-bold uppercase tracking-[0.18em] text-emerald-300">
+                      Current Server-Verified Founding Membership
+                    </p>
+                    <p className="text-sm sm:text-base font-bold text-white mt-0.5">
+                      {currentMembership.tierLabel}
+                      {currentMembership.memberNumber
+                        ? ` · Member #${String(currentMembership.memberNumber).padStart(3, "0")}`
+                        : ""}
+                      {currentMembership.status === "suspended" ? " (Suspended — Dispute Active)" : ""}
+                    </p>
+                    <p className="text-xs text-white/75 mt-1">
+                      Duplicate purchases are disabled so you will not be charged again. Tier upgrades are not yet available.
+                    </p>
+                  </div>
+                </div>
+                <span className="self-start sm:self-center shrink-0 px-3 py-1 rounded-full bg-white/8 border border-white/15 text-[11px] font-mono uppercase tracking-wider text-white/80">
+                  Upgrades Unavailable
+                </span>
+              </motion.section>
+            )}
+
+            {/* Global Checkout Error Banner */}
+            <AnimatePresence>
+              {checkoutError && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="w-full p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-100 text-xs sm:text-sm flex items-start gap-2.5 backdrop-blur-xl"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                  <span>{checkoutError}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Section One: The Founding Invitation */}
+            <section aria-label="The Founding Invitation" className="w-full">
+              <div className="text-center mb-4">
+                <h2 className="text-xl sm:text-2xl font-black uppercase text-white">The Founding Invitation</h2>
+                <p className="text-xs sm:text-sm text-white/70 mt-1">Join as an Angel or Archangel, or step into the Founding Circle below. Every tier is a single payment.</p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-stretch">
+                {FOUNDING_TIERS_DISPLAY.filter((tier) => tier.key !== "founding_cherubim").map(renderTier)}
+              </div>
+            </section>
+
+            {/* Section Two: The Founding Circle */}
+            {FOUNDING_TIERS_DISPLAY.filter((tier) => tier.key === "founding_cherubim").map(renderTier)}
+
+            {/* Right Hand Angel: earned, never sold */}
+            <section aria-labelledby="right-hand-heading" className="w-full mt-8 rounded-3xl border border-emerald-300/30 bg-[#04120f]/90 p-6 sm:p-9">
+              <div className="text-center max-w-2xl mx-auto mb-6">
+                <h2 id="right-hand-heading" className="text-2xl sm:text-3xl font-black uppercase tracking-[0.08em] text-emerald-200">Right Hand Angel</h2>
+                <p className="text-sm sm:text-base text-white mt-2">A place earned through trust, talent, and contribution.</p>
+                <p className="text-xs sm:text-sm text-white/70 mt-3 leading-relaxed">Right Hand Angels are selected by invitation, based on demonstrated ability, interests, participation, reliability, character, initiative and contribution to the ecosystem.</p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs sm:text-sm text-white/80">
+                <div>
+                  <h3 className="font-bold text-white mb-2">Where you may contribute</h3>
+                  <ul className="space-y-1.5 list-disc pl-4">{RIGHT_HAND_AREAS.map((item) => <li key={item}>{item}</li>)}</ul>
+                </div>
+                <div>
+                  <h3 className="font-bold text-white mb-2">How selection works</h3>
+                  <ul className="space-y-1.5 list-disc pl-4">{RIGHT_HAND_PRINCIPLES.map((item) => <li key={item}>{item}</li>)}</ul>
+                </div>
+              </div>
+              <div className="mt-6 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                <h3 className="text-sm font-bold text-white mb-1">The Summoned Angel <span className="text-[10px] font-mono uppercase text-amber-300">· Not yet available</span></h3>
+                <p className="text-xs text-white/70 leading-relaxed">One day, a Youniverse owner with a need may discover or request a trusted specialist and invite a Right Hand Angel into their Youniverse. Access would be explicitly authorised, limited to the invitation, recorded and revocable. The owner keeps control. An invited Angel never becomes the owner, the owner's ONE identity, or ATOM.</p>
+              </div>
+              <p className="mt-6 text-center text-sm sm:text-base font-bold text-emerald-100">The founding tier is purchased. The Right Hand Angel distinction is earned.</p>
+            </section>
+
+            {/* Future direction: clearly not current benefits */}
+            <section aria-labelledby="heading-future" className="w-full rounded-2xl border border-white/12 bg-[#060811]/86 p-5 sm:p-7">
+              <h2 id="heading-future" className="text-lg sm:text-xl font-black text-white">Where the Youniverse is heading</h2>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-amber-300 mt-1 mb-4">In development or envisioned · not available today · not part of your purchase</p>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs sm:text-sm">
+                {FUTURE_CONCEPTS.map(([term, text]) => (
+                  <div key={term}>
+                    <dt className="font-bold text-white">{term}</dt>
+                    <dd className="text-white/70 mt-0.5">{text}</dd>
+                  </div>
+                ))}
+              </dl>
             </section>
 
             {/* Your Youniverse. Your Rules. — Claims Matrix */}
@@ -702,7 +829,7 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
                   More room to build your own Youniverses
                 </h3>
                 <p className="text-xs sm:text-sm text-white/75 leading-relaxed">
-                  Every eligible person can claim {STANDARD_FREE_CLAIMS} free Youniverse. Founding members receive additional Youniverse claims according to their tier. Homeverse remains free for everyone — no founding membership is required to participate in Homeverse.
+                  Every eligible person can claim {STANDARD_FREE_CLAIMS} free Youniverse. Founding totals below include that one. Homeverse remains free for everyone — no founding membership is required to participate in Homeverse.
                 </p>
               </div>
 
@@ -817,7 +944,7 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
                     Not An Investment
                   </h4>
                   <p className="text-white/65 leading-relaxed">
-                    Each Founding tier is a one-time membership purchase. It conveys no equity, ownership interest, dividends, or financial return. Active privileges remain subject to published dispute and refund terms.
+                    Each Founding tier is a single payment. It conveys no equity, ownership interest, dividends, or financial return. Active privileges remain subject to published dispute and refund terms.
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/8">

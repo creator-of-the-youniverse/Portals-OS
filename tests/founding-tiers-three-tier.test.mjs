@@ -2,9 +2,9 @@
  * tests/founding-tiers-three-tier.test.mjs
  *
  * Comprehensive verification suite for the three paid Founding tiers:
- *   - founding_angel      ($100 one-time) -> prod_VheqtyGR0nqCs5 / price_1UgFWb6Q96imWgeoPInV6gL1
- *   - founding_archangel  ($250 one-time) -> prod_Vheq71qMXCYMbl / price_1UgFX36Q96imWgeoziMdQxi3
- *   - founding_cherubim   ($500 one-time) -> prod_VherUKJrLMeat3 / price_1UgFXV6Q96imWgeoU0pG95bi
+ *   - founding_angel      ($100 one-time) -> prod_VheqtyGR0nqCs5 / price_1Uqs2X6Q96imWgeoSBGtoxhQ
+ *   - founding_archangel  ($250 one-time) -> prod_Vheq71qMXCYMbl / price_1Uqs2Y6Q96imWgeoJGkVdZ7i
+ *   - founding_cherubim   ($500 one-time) -> prod_VherUKJrLMeat3 / price_1Uqs2Z6Q96imWgeoai4GKtFv
  */
 
 import test from "node:test";
@@ -32,35 +32,35 @@ import { resolveIdentityEntitlements } from "../lib/entitlements.ts";
 import { FOUNDING_TIERS_DISPLAY } from "../lib/foundingTiersCatalog.ts";
 
 const CANONICAL_PRICES = {
-  price_1UgFWb6Q96imWgeoPInV6gL1: {
-    id: "price_1UgFWb6Q96imWgeoPInV6gL1",
+  price_1Uqs2X6Q96imWgeoSBGtoxhQ: {
+    id: "price_1Uqs2X6Q96imWgeoSBGtoxhQ",
     active: true,
     type: "one_time",
     recurring: null,
     currency: "usd",
-    unit_amount: 10000,
+    unit_amount: 9900,
     livemode: false,
     product: "prod_VheqtyGR0nqCs5",
     metadata: { kind: "full", rank_key: "founding_angel" },
   },
-  price_1UgFX36Q96imWgeoziMdQxi3: {
-    id: "price_1UgFX36Q96imWgeoziMdQxi3",
+  price_1Uqs2Y6Q96imWgeoJGkVdZ7i: {
+    id: "price_1Uqs2Y6Q96imWgeoJGkVdZ7i",
     active: true,
     type: "one_time",
     recurring: null,
     currency: "usd",
-    unit_amount: 25000,
+    unit_amount: 24900,
     livemode: false,
     product: "prod_Vheq71qMXCYMbl",
     metadata: { kind: "full", rank_key: "founding_archangel" },
   },
-  price_1UgFXV6Q96imWgeoU0pG95bi: {
-    id: "price_1UgFXV6Q96imWgeoU0pG95bi",
+  price_1Uqs2Z6Q96imWgeoai4GKtFv: {
+    id: "price_1Uqs2Z6Q96imWgeoai4GKtFv",
     active: true,
     type: "one_time",
     recurring: null,
     currency: "usd",
-    unit_amount: 50000,
+    unit_amount: 99900,
     livemode: false,
     product: "prod_VherUKJrLMeat3",
     metadata: { kind: "full", rank_key: "founding_cherubim" },
@@ -416,20 +416,20 @@ test("1. Trusted Stripe Price resolution maps all three Founding tiers accuratel
 
   const angel = await resolveAndVerifyStripePriceForTier("founding_angel", stripe);
   assert.strictEqual(angel.productId, "prod_VheqtyGR0nqCs5");
-  assert.strictEqual(angel.priceId, "price_1UgFWb6Q96imWgeoPInV6gL1");
-  assert.strictEqual(angel.amountCents, 10000);
+  assert.strictEqual(angel.priceId, "price_1Uqs2X6Q96imWgeoSBGtoxhQ");
+  assert.strictEqual(angel.amountCents, 9900);
   assert.strictEqual(angel.currency, "usd");
 
   const archangel = await resolveAndVerifyStripePriceForTier("founding_archangel", stripe);
   assert.strictEqual(archangel.productId, "prod_Vheq71qMXCYMbl");
-  assert.strictEqual(archangel.priceId, "price_1UgFX36Q96imWgeoziMdQxi3");
-  assert.strictEqual(archangel.amountCents, 25000);
+  assert.strictEqual(archangel.priceId, "price_1Uqs2Y6Q96imWgeoJGkVdZ7i");
+  assert.strictEqual(archangel.amountCents, 24900);
   assert.strictEqual(archangel.currency, "usd");
 
   const cherubim = await resolveAndVerifyStripePriceForTier("founding_cherubim", stripe);
   assert.strictEqual(cherubim.productId, "prod_VherUKJrLMeat3");
-  assert.strictEqual(cherubim.priceId, "price_1UgFXV6Q96imWgeoU0pG95bi");
-  assert.strictEqual(cherubim.amountCents, 50000);
+  assert.strictEqual(cherubim.priceId, "price_1Uqs2Z6Q96imWgeoai4GKtFv");
+  assert.strictEqual(cherubim.amountCents, 99900);
   assert.strictEqual(cherubim.currency, "usd");
 });
 
@@ -441,7 +441,7 @@ test("2. Trusted Stripe Price resolution supports test-mode env overrides withou
   const cfg = getTrustedFoundingTierConfig("founding_angel", testEnv);
   assert.strictEqual(cfg.productId, "prod_test_angel");
   assert.strictEqual(cfg.priceId, "price_test_angel");
-  assert.strictEqual(cfg.expectedAmountCents, 10000);
+  assert.strictEqual(cfg.expectedAmountCents, 9900);
 });
 
 test("3. Rejects unknown tiers, inactive prices, recurring prices, upgrade prices, and amount/product mismatches", async () => {
@@ -463,8 +463,8 @@ test("3. Rejects unknown tiers, inactive prices, recurring prices, upgrade price
         "founding_angel",
         makeStripeMock({
           prices: {
-            price_1UgFWb6Q96imWgeoPInV6gL1: {
-              ...CANONICAL_PRICES.price_1UgFWb6Q96imWgeoPInV6gL1,
+            price_1Uqs2X6Q96imWgeoSBGtoxhQ: {
+              ...CANONICAL_PRICES.price_1Uqs2X6Q96imWgeoSBGtoxhQ,
               active: false,
             },
           },
@@ -480,8 +480,8 @@ test("3. Rejects unknown tiers, inactive prices, recurring prices, upgrade price
         "founding_archangel",
         makeStripeMock({
           prices: {
-            price_1UgFX36Q96imWgeoziMdQxi3: {
-              ...CANONICAL_PRICES.price_1UgFX36Q96imWgeoziMdQxi3,
+            price_1Uqs2Y6Q96imWgeoJGkVdZ7i: {
+              ...CANONICAL_PRICES.price_1Uqs2Y6Q96imWgeoJGkVdZ7i,
               type: "recurring",
               recurring: { interval: "month", interval_count: 1 },
             },
@@ -498,8 +498,8 @@ test("3. Rejects unknown tiers, inactive prices, recurring prices, upgrade price
         "founding_archangel",
         makeStripeMock({
           prices: {
-            price_1UgFX36Q96imWgeoziMdQxi3: {
-              ...CANONICAL_PRICES.price_1UgFX36Q96imWgeoziMdQxi3,
+            price_1Uqs2Y6Q96imWgeoJGkVdZ7i: {
+              ...CANONICAL_PRICES.price_1Uqs2Y6Q96imWgeoJGkVdZ7i,
               metadata: { kind: "upgrade" },
             },
           },
@@ -515,8 +515,8 @@ test("3. Rejects unknown tiers, inactive prices, recurring prices, upgrade price
         "founding_angel",
         makeStripeMock({
           prices: {
-            price_1UgFWb6Q96imWgeoPInV6gL1: {
-              ...CANONICAL_PRICES.price_1UgFWb6Q96imWgeoPInV6gL1,
+            price_1Uqs2X6Q96imWgeoSBGtoxhQ: {
+              ...CANONICAL_PRICES.price_1Uqs2X6Q96imWgeoSBGtoxhQ,
               unit_amount: 20000,
             },
           },
@@ -532,8 +532,8 @@ test("3. Rejects unknown tiers, inactive prices, recurring prices, upgrade price
         "founding_cherubim",
         makeStripeMock({
           prices: {
-            price_1UgFXV6Q96imWgeoU0pG95bi: {
-              ...CANONICAL_PRICES.price_1UgFXV6Q96imWgeoU0pG95bi,
+            price_1Uqs2Z6Q96imWgeoai4GKtFv: {
+              ...CANONICAL_PRICES.price_1Uqs2Z6Q96imWgeoai4GKtFv,
               product: "prod_wrong_product",
             },
           },
@@ -565,7 +565,7 @@ test("4. Client-supplied price/amount manipulation is ignored; server resolves t
     body: {
       tier: "founding_cherubim",
       // Forged client fields — must be ignored!
-      priceId: "price_1UgFWb6Q96imWgeoPInV6gL1",
+      priceId: "price_1Uqs2X6Q96imWgeoSBGtoxhQ",
       amount: 100,
       amountCents: 100,
       unit_amount: 1,
@@ -595,15 +595,15 @@ test("4. Client-supplied price/amount manipulation is ignored; server resolves t
   assert.strictEqual(res.bodyData?.tier, "founding_cherubim");
   assert.strictEqual(capturedParams.mode, "payment");
   assert.strictEqual(capturedParams.customer_creation, "always");
-  assert.strictEqual(capturedParams.line_items[0].price, "price_1UgFXV6Q96imWgeoU0pG95bi");
+  assert.strictEqual(capturedParams.line_items[0].price, "price_1Uqs2Z6Q96imWgeoai4GKtFv");
   assert.strictEqual(capturedParams.line_items[0].price_data, undefined);
   assert.strictEqual(capturedParams.metadata.tier, "founding_cherubim");
   assert.strictEqual(capturedParams.metadata.humanId, "hum_cherub");
 
   const storedOrder = Array.from(db.orders.values())[0];
   assert.strictEqual(storedOrder.founding_tier, "founding_cherubim");
-  assert.strictEqual(storedOrder.amount_cents, 50000);
-  assert.strictEqual(storedOrder.stripe_price_id, "price_1UgFXV6Q96imWgeoU0pG95bi");
+  assert.strictEqual(storedOrder.amount_cents, 99900);
+  assert.strictEqual(storedOrder.stripe_price_id, "price_1Uqs2Z6Q96imWgeoai4GKtFv");
   assert.strictEqual(storedOrder.stripe_product_id, "prod_VherUKJrLMeat3");
 });
 
@@ -692,7 +692,7 @@ test("6. Webhook signature verification rejects bad signature and processes vali
         payment_status: "paid",
         payment_intent: "pi_arch_1",
         customer: "cus_arch_1",
-        amount_total: 25000,
+        amount_total: 24900,
         metadata: {
           type: "founding_angel",
           program: "founding",
@@ -803,7 +803,7 @@ test("7. Unpaid checkout.session.completed does not grant membership and checkou
     { pool: db.pool, stripe, salesEnabled: true, tier: "founding_cherubim" }
   );
   assert.strictEqual(retryCheckout.tier, "founding_cherubim");
-  assert.strictEqual(retryCheckout.amountCents, 50000);
+  assert.strictEqual(retryCheckout.amountCents, 99900);
 });
 
 // ============================================================================
@@ -894,7 +894,7 @@ test("9. Existing Founding member is blocked across all 3 tiers (including acros
     identity_id: "id_angel_a",
     human_id: "hum_shared_1",
     founding_tier: "founding_cherubim",
-    amount_cents: 50000,
+    amount_cents: 99900,
     status: "open",
     processed_event_ids: [],
   });
@@ -904,7 +904,7 @@ test("9. Existing Founding member is blocked across all 3 tiers (including acros
       payment_status: "paid",
       payment_intent: "pi_race_2",
       customer: "cus_race_2",
-      amount_total: 50000,
+      amount_total: 99900,
       metadata: {
         type: "founding_angel",
         tier: "founding_cherubim",
@@ -1032,11 +1032,11 @@ test("13. sk_test_ secret key resolves verified Test Mode catalog and rejects mo
   const cherubCfg = getTrustedFoundingTierConfig("founding_cherubim", testEnv);
 
   assert.strictEqual(angelCfg.productId, "prod_VhgWYN1WhOd2dg");
-  assert.strictEqual(angelCfg.priceId, "price_1UgH9s6Q96imWgeoMj9QOpol");
+  assert.strictEqual(angelCfg.priceId, "price_1UqrTN6Q96imWgeo0DKesApB");
   assert.strictEqual(archCfg.productId, "prod_VhgXL75B5iSNrj");
-  assert.strictEqual(archCfg.priceId, "price_1UgHA96Q96imWgeok3pJ2kFZ");
+  assert.strictEqual(archCfg.priceId, "price_1UqrU46Q96imWgeooHl9Fb1I");
   assert.strictEqual(cherubCfg.productId, "prod_VhgXElu7YL8OQq");
-  assert.strictEqual(cherubCfg.priceId, "price_1UgHAP6Q96imWgeo7a8LkgM3");
+  assert.strictEqual(cherubCfg.priceId, "price_1UqrUc6Q96imWgeotOpWeF4N");
 
   // Reject live price when sk_test_ is active
   await assert.rejects(
@@ -1046,12 +1046,12 @@ test("13. sk_test_ secret key resolves verified Test Mode catalog and rejects mo
         {
           prices: {
             retrieve: async () => ({
-              id: "price_1UgH9s6Q96imWgeoMj9QOpol",
+              id: "price_1UqrTN6Q96imWgeo0DKesApB",
               active: true,
               type: "one_time",
               recurring: null,
               currency: "usd",
-              unit_amount: 10000,
+              unit_amount: 9900,
               livemode: true,
               product: "prod_VhgWYN1WhOd2dg",
               metadata: { kind: "full" },
@@ -1076,7 +1076,7 @@ test("13. sk_test_ secret key resolves verified Test Mode catalog and rejects mo
               type: "one_time",
               recurring: null,
               currency: "usd",
-              unit_amount: 25000,
+              unit_amount: 24900,
               livemode: false,
               product: "prod_VhgXL75B5iSNrj",
               metadata: { kind: "upgrade", upgrade_from: "founding_angel" },
