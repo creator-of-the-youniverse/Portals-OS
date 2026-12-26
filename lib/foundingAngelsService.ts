@@ -14,6 +14,8 @@
  *  - Owner authentication derived exclusively from authenticated server-side session (identity_id / human_id).
  *  - Trusted server-side Stripe Price resolution & active/one-time/amount verification.
  *  - Duplicate-membership prevention (no accidental double charges, no silent downgrades, no unapproved upgrades).
+ *  - Founding generation inventory: 700 Angel / 200 Archangel / 100 Cherubim (Migration 020),
+ *    enforced at checkout (seats + unexpired holds) and at fulfillment (overflow -> refund).
  *  - Crash-safe refund execution and evidence-based quarantine exits.
  *  - Four-component refund accounting with non-monotonic charge mirror.
  */
@@ -33,7 +35,24 @@ import {
   resolveAndVerifyStripePriceForTier,
 } from "./foundingTiersServer.ts";
 
+import {
+  FoundingInventoryUnavailableError,
+  FoundingTierSoldOutError,
+  assertTierSeatPurchasable,
+  hasPermanentSeatForFulfillment,
+  readFoundingInventory,
+  type FoundingInventorySnapshot,
+} from "./foundingInventory.ts";
+
 export { FoundingPriceValidationError, FoundingTierValidationError };
+export { FoundingInventoryUnavailableError, FoundingTierSoldOutError };
+
+/** Public, unauthenticated inventory snapshot (no identity data). */
+export async function getFoundingInventorySnapshot(
+  deps: ServiceDependencies = {}
+): Promise<FoundingInventorySnapshot> {
+  return readFoundingInventory(getPool(deps));
+}
 
 // Ensure native Node.js / edge WebSocket constructor is wired for Pool connection
 if (typeof globalThis.WebSocket !== "undefined" && !neonConfig.webSocketConstructor) {
@@ -348,6 +367,17 @@ export async function createFoundingAngelCheckoutSession(
       throw new FoundingActiveCheckoutError();
     }
 
+    // Founding generation inventory gate (700 / 200 / 100). Fail closed if ledger missing.
+    try {
+      await assertTierSeatPurchasable(client, tierKey);
+    } catch (err) {
+      if (err instanceof FoundingInventoryUnavailableError) {
+        console.error("[FoundingAngels] Inventory unavailable; failing closed:", err.message);
+        throw new FoundingAngelSalesPausedError("Founding enrollment inventory is not yet available.");
+      }
+      throw err;
+    }
+
     // Insert order in 'creating_session' status
     const idempotencyKey = `fa_order_${identityId}_${tierKey}_${Date.now()}`;
     const isLivemode =
@@ -493,6 +523,7 @@ export async function handleCheckoutSessionCompleted(
   alreadyFulfilled: boolean;
   pendingPayment?: boolean;
   duplicateBlocked?: boolean;
+  capacityOverflow?: boolean;
 }> {
   const orderId = session.metadata?.orderId;
   const identityId = session.metadata?.identityId;
@@ -629,6 +660,48 @@ export async function handleCheckoutSessionCompleted(
         memberNumber: existingMember.member_number ?? undefined,
         alreadyFulfilled: false,
         duplicateBlocked: true,
+      };
+    }
+
+    // Tier inventory gate (Order lock -> Advisory 500200 -> Membership). The paying order
+    // already held a seat; only permanent seats count. Over-cap payments are refunded.
+    await client.query("SELECT pg_advisory_xact_lock(500200)");
+    const seatAvailable = await hasPermanentSeatForFulfillment(client, orderTier);
+    if (!seatAvailable) {
+      const obligationCents = typeof order.amount_cents === "number" ? order.amount_cents : 10000;
+      await client.query(
+        `UPDATE public.founding_angel_orders
+         SET status = 'paid',
+             fulfillment_disposition = 'refund_required_overflow',
+             refund_obligation_cents = $7,
+             refund_execution_status = 'refund_required',
+             flagged_for_review = TRUE,
+             review_reason = 'TIER_CAPACITY_OVERFLOW',
+             paid_at = NOW(),
+             stripe_payment_intent_id = $2,
+             stripe_charge_id = $3,
+             stripe_customer_id = $4,
+             stripe_checkout_session_id = COALESCE(stripe_checkout_session_id, $6),
+             fulfilled_event_id = $5,
+             processed_event_ids = array_append(processed_event_ids, $5),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [
+          orderId,
+          paymentIntentId ?? `pi_${orderId.slice(0, 8)}`,
+          chargeId,
+          customerId,
+          eventId,
+          session.id,
+          obligationCents,
+        ]
+      );
+
+      return {
+        orderId,
+        tier: orderTier,
+        alreadyFulfilled: false,
+        capacityOverflow: true,
       };
     }
 

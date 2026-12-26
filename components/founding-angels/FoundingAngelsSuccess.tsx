@@ -266,6 +266,14 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
                 <p className="text-xs text-white/60 mt-2">
                   {tierDisplay.name} ({tierDisplay.priceDisplay} one-time) permanently recorded and bound to your sovereign identity.
                 </p>
+                <p className="text-[11px] font-mono text-white/70 mt-2">
+                  {tierDisplay.bonusClaims > 0
+                    ? `1 standard Youniverse claim + ${tierDisplay.bonusClaims} bonus claims (${tierDisplay.totalClaims} total)`
+                    : "1 standard free Youniverse claim included"}
+                </p>
+                <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-white/45 mt-1">
+                  Lifetime membership · Non-transferable
+                </p>
               </div>
 
               {grantedAt && (
