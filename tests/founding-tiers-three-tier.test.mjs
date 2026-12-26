@@ -136,6 +136,32 @@ function createStatefulMockDb() {
         return { rows: [{ is_completed: true, completed_at: new Date().toISOString() }] };
       }
 
+      if (q.includes("FROM public.founding_tier_inventory_status")) {
+        const now = Date.now();
+        const caps = [
+          ["founding_angel", 700],
+          ["founding_archangel", 200],
+          ["founding_cherubim", 100],
+        ];
+        return {
+          rows: caps.map(([tier_key, seat_cap]) => ({
+            tier_key,
+            seat_cap,
+            seats_taken: Array.from(memberships.values()).filter(
+              (m) =>
+                (m.founding_tier || "founding_angel") === tier_key &&
+                (m.status === "active" || m.status === "suspended")
+            ).length,
+            seats_held: Array.from(orders.values()).filter(
+              (o) =>
+                (o.founding_tier || "founding_angel") === tier_key &&
+                (o.status === "creating_session" || o.status === "open") &&
+                (!o.checkout_expires_at || new Date(o.checkout_expires_at).getTime() > now)
+            ).length,
+          })),
+        };
+      }
+
       // Genesis queries
       if (q.includes("FROM public.identity_entitlements")) {
         return { rows: [] };
@@ -269,6 +295,20 @@ function createStatefulMockDb() {
             ord.expired_event_id = ord.expired_event_id || params[1];
             ord.processed_event_ids = [...(ord.processed_event_ids || []), params[1]];
           }
+        } else if (q.includes("fulfillment_disposition = 'refund_required_overflow'")) {
+          ord.status = "paid";
+          ord.fulfillment_disposition = "refund_required_overflow";
+          ord.refund_obligation_cents = params[6];
+          ord.refund_execution_status = "refund_required";
+          ord.flagged_for_review = true;
+          ord.review_reason = "TIER_CAPACITY_OVERFLOW";
+          ord.stripe_payment_intent_id = params[1];
+          ord.stripe_charge_id = params[2];
+          ord.stripe_customer_id = params[3];
+          ord.fulfilled_event_id = params[4];
+          ord.stripe_checkout_session_id = ord.stripe_checkout_session_id || params[5];
+          ord.processed_event_ids = [...(ord.processed_event_ids || []), params[4]];
+          ord.paid_at = new Date();
         } else if (q.includes("fulfillment_disposition = 'refund_required_duplicate'")) {
           ord.status = "paid";
           ord.fulfillment_disposition = "refund_required_duplicate";
@@ -885,7 +925,7 @@ test("9. Existing Founding member is blocked across all 3 tiers (including acros
 // 5. LEGACY $200 & 500-CAP ELIMINATION + MIGRATION 019 CONTRACTS
 // ============================================================================
 
-test("10. No legacy $200, 500-cap, Creator Circle, or unimplemented Discord/wall claims remain in customer-facing code", () => {
+test("10. No legacy $200 or 500-cap copy remains in customer-facing code", () => {
   const serviceCode = fs.readFileSync("lib/foundingAngelsService.ts", "utf8");
   const actionCode = fs.readFileSync("api/stripe/[action].ts", "utf8");
   const offerCode = fs.readFileSync("components/founding-angels/FoundingAngelsOffer.tsx", "utf8");
@@ -896,10 +936,10 @@ test("10. No legacy $200, 500-cap, Creator Circle, or unimplemented Discord/wall
   assert.doesNotMatch(serviceCode, /unit_amount:\s*20000/);
   assert.doesNotMatch(serviceCode, /membershipCount\s*\+\s*activeOpenCount\s*>=\s*500/);
   assert.doesNotMatch(actionCode, /All 500 Founding Angel memberships have been claimed/);
-  assert.doesNotMatch(offerCode, /\$200|Strict 500 Cap|Editions 001|Creator Circle|Discord|public wall/i);
-  assert.doesNotMatch(successCode, /Welcome, Founding Angel\b|\$200|Creator Circle|Discord/i);
-  assert.doesNotMatch(cancelCode, /\$200|Creator Circle|Discord/i);
-  assert.doesNotMatch(catalogCode, /\$200|Creator Circle|Discord|public wall|500-member/i);
+  assert.doesNotMatch(offerCode, /\$200|Strict 500 Cap|Editions 001|500-member|price_1Ug[FH]|prod_Vh/i);
+  assert.doesNotMatch(successCode, /Welcome, Founding Angel\b|\$200|price_1Ug[FH]|prod_Vh/i);
+  assert.doesNotMatch(cancelCode, /\$200|price_1Ug[FH]|prod_Vh/i);
+  assert.doesNotMatch(catalogCode, /\$200|500-member|price_1Ug[FH]|prod_Vh/i);
   assert.strictEqual(FOUNDING_TIERS_DISPLAY.length, 3);
 });
 

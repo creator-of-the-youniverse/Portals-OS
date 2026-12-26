@@ -530,6 +530,15 @@ async function runTests() {
             if (sql.includes("FROM public.founding_angels_platform_setup")) {
               return { rows: [{ is_completed: true, completed_at: new Date().toISOString() }] };
             }
+            if (sql.includes("FROM public.founding_tier_inventory_status")) {
+              return {
+                rows: [
+                  { tier_key: "founding_angel", seat_cap: 700, seats_taken: 0, seats_held: 0 },
+                  { tier_key: "founding_archangel", seat_cap: 200, seats_taken: 0, seats_held: 0 },
+                  { tier_key: "founding_cherubim", seat_cap: 100, seats_taken: 0, seats_held: 0 },
+                ],
+              };
+            }
             if (sql.includes("public.founding_angel_memberships")) return { rows: [{ cnt: 0 }] };
             if (sql.includes("checkout_expires_at > NOW()")) return { rows: [{ cnt: 0 }] };
             if (sql.includes("INSERT INTO public.founding_angel_orders")) {

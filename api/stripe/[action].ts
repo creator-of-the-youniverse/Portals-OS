@@ -6,6 +6,7 @@
  *   - POST /api/stripe/create-checkout
  *   - GET  /api/stripe/success
  *   - POST /api/stripe/webhook
+ *   - GET  /api/stripe/founding-inventory   (public seat counts, no auth)
  */
 
 import Stripe from "stripe";
@@ -31,6 +32,8 @@ import {
   FoundingActiveCheckoutError,
   FoundingTierValidationError,
   FoundingPriceValidationError,
+  FoundingTierSoldOutError,
+  getFoundingInventorySnapshot,
   isFoundingAngelsSalesEnabled,
 } from "../../lib/foundingAngelsService.ts";
 import { getFoundingTierDisplay, isFoundingTierKey } from "../../lib/foundingTiersCatalog.ts";
@@ -538,12 +541,15 @@ async function handleFoundingAngelCheckout(req: any, res: any, stripeSecret: str
       });
     }
     if (
+      err instanceof FoundingTierSoldOutError ||
       err instanceof FoundingAngelCapacityError ||
       err?.code === "CAPACITY_FULL" ||
       err?.message?.includes("capacity is full")
     ) {
       return res.status(409).json({
-        status: "sold-out",
+        status: err?.reason === "all_held" ? "all-held" : "sold-out",
+        error: "CAPACITY_FULL",
+        tier: isFoundingTierKey(err?.tier) ? err.tier : requestedTier,
         message: err.message || "Founding enrollment capacity reached.",
       });
     }
@@ -776,6 +782,10 @@ export default async function handler(req: any, res: any, deps: any = {}) {
     action = pathname.split("/").filter(Boolean).pop();
   }
 
+  if (action === "founding-inventory") {
+    return handleFoundingInventory(req, res, deps);
+  }
+
   const stripeSecret = process.env.STRIPE_SECRET_KEY;
   if (!stripeSecret) {
     if (action === "success") {
@@ -797,6 +807,46 @@ export default async function handler(req: any, res: any, deps: any = {}) {
       return handleWebhook(req, res, stripeSecret, deps);
     default:
       return res.status(404).json({ status: "not-found", message: `Unknown Stripe action: ${action}` });
+  }
+}
+
+/** Handler for GET /api/stripe/founding-inventory — public, aggregate-only seat counts. */
+async function handleFoundingInventory(req: any, res: any, deps: any = {}) {
+  if (req.method !== "GET") {
+    return res.status(405).json({ status: "method-not-allowed" });
+  }
+  const salesEnabled = deps?.salesEnabled ?? isFoundingAngelsSalesEnabled(deps?.env ?? process.env);
+  try {
+    const snapshot = await getFoundingInventorySnapshot(deps);
+    if (typeof res.setHeader === "function") {
+      res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=45");
+    }
+    return res.status(200).json({
+      status: "ok",
+      salesEnabled,
+      totalSeats: snapshot.totalSeats,
+      totalTaken: snapshot.totalTaken,
+      totalRemaining: snapshot.totalRemaining,
+      tiers: Object.fromEntries(
+        Object.entries(snapshot.tiers).map(([key, t]) => [
+          key,
+          {
+            seatCap: t.seatCap,
+            seatsTaken: t.seatsTaken,
+            seatsRemaining: t.seatsRemaining,
+            seatsAvailableNow: t.seatsAvailableNow,
+            soldOut: t.soldOut,
+          },
+        ])
+      ),
+    });
+  } catch (err: any) {
+    console.error("[/api/stripe/founding-inventory] Error:", err?.message ?? err);
+    return res.status(503).json({
+      status: "inventory-unavailable",
+      salesEnabled: false,
+      message: "Founding inventory is temporarily unavailable.",
+    });
   }
 }
 

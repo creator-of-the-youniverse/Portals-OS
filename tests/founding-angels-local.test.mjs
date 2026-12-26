@@ -445,6 +445,33 @@ function createMockDb() {
         return { rows: [{ is_completed: true, completed_at: new Date().toISOString() }] };
       }
 
+      // Founding generation inventory view (Migration 020)
+      if (q.includes("FROM public.founding_tier_inventory_status")) {
+        const now = Date.now();
+        const caps = [
+          ["founding_angel", 700],
+          ["founding_archangel", 200],
+          ["founding_cherubim", 100],
+        ];
+        return {
+          rows: caps.map(([tier_key, seat_cap]) => ({
+            tier_key,
+            seat_cap,
+            seats_taken: Array.from(memberships.values()).filter(
+              (m) =>
+                (m.founding_tier || "founding_angel") === tier_key &&
+                (m.status === "active" || m.status === "suspended")
+            ).length,
+            seats_held: Array.from(orders.values()).filter(
+              (o) =>
+                (o.founding_tier || "founding_angel") === tier_key &&
+                (o.status === "creating_session" || o.status === "open") &&
+                (!o.checkout_expires_at || new Date(o.checkout_expires_at).getTime() > now)
+            ).length,
+          })),
+        };
+      }
+
       // Check active orders for identity
       if (q.includes("FROM public.founding_angel_orders") && q.includes("identity_id = $1") && q.includes("status IN ('creating_session', 'open')")) {
         const found = Array.from(orders.values()).filter((o) => o.identity_id === params[0] && ["creating_session", "open"].includes(o.status));
