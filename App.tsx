@@ -7,6 +7,7 @@ import PublicYouniverse from "./components/PublicYouniverse";
 import ClaimYouniverse from "./components/ClaimYouniverse";
 import { useYouniverse } from "./components/YouniverseProvider";
 import Sidebar from "./components/Sidebar";
+import { TagPopout } from "./components/TagPopout";
 import VoiceAssistant from "./components/VoiceAssistant";
 import VoiceAssistantOverlay from "./components/VoiceAssistantOverlay";
 import { CheckoutHandler } from "./components/CheckoutHandler";
@@ -1437,7 +1438,13 @@ const App: React.FC = () => {
                     </a>
                   </motion.div>
                   {landingSignedIn && (
-                    <div className="fixed bottom-6 right-6 z-30 pointer-events-auto flex items-center gap-2 rounded-full border border-sky-400/35 bg-black/70 px-3.5 py-1.5 text-[11px] font-mono text-sky-200 backdrop-blur-md shadow-[0_0_20px_rgba(56,189,248,0.2)]">
+                    <TagPopout
+                      label="Your account"
+                      testId="account-popout"
+                      align="right"
+                      className="fixed top-3 right-3 z-30"
+                      icon={<span className="h-2.5 w-2.5 rounded-full bg-sky-400 animate-pulse" />}
+                    >
                       <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
                       <span>
                         @{homeverseHandle || ownedHandles[0] || "owner"}
@@ -1449,7 +1456,7 @@ const App: React.FC = () => {
                       >
                         Sign Out
                       </button>
-                    </div>
+                    </TagPopout>
                   )}
                 </motion.div>
               )}
@@ -1590,7 +1597,13 @@ const App: React.FC = () => {
 
             {/* Subdomain Mode Indicator / Public Toggle */}
             {isYouniverseRoute && (
-              <div className="fixed top-2.5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-full border border-purple-500/40 bg-black/70 px-3.5 py-1 text-xs text-purple-200 backdrop-blur-md shadow-[0_0_20px_rgba(168,85,247,0.3)]">
+              <TagPopout
+                label="Portals OS menu"
+                testId="os-popout"
+                align="center"
+                className="fixed top-2.5 left-1/2 -translate-x-1/2 z-40"
+                icon={<span className="h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse" />}
+              >
                 <span className="flex h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
                 <span className="font-mono font-medium">@{identity?.username} Portals OS</span>
                 {ownedYouniverses.length > 1 && (
@@ -1651,7 +1664,7 @@ const App: React.FC = () => {
                     Founding
                   </a>
                 )}
-              </div>
+              </TagPopout>
             )}
 
             <Sidebar />
