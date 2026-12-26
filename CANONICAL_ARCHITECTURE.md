@@ -1341,7 +1341,16 @@ The exact commercial rules for additional Youniverses remain subject to explicit
 
 ## 21.2 Founding Youniverse
 
-The initial paid product is the **Founding Youniverse**, offered as a one-time $200 founding-member purchase.
+The initial paid product is the **Founding Youniverse**, offered as a one-time founding-member purchase in three tiers:
+
+| Tier | Level | Price (one-time, USD) | Seats | Youniverse claims (total) |
+|---|---|---|---|---|
+| Founding Angel | 1 | $100 | 700 | 1 (standard free claim) |
+| Founding Archangel | 2 | $250 | 200 | 4 (standard + 3 bonus) |
+| Founding Cherubim | 3 | $500 | 100 | 11 (standard + 10 bonus) |
+| **Total** | — | — | **1,000** | Homeverse free for everyone |
+
+Source of truth: `lib/foundingTiersCatalog.ts` (display and commercial terms), `lib/foundingTiersServer.ts` (verified Stripe catalog) and `db/migrations/020_founding_generation_inventory.sql` (seat caps).
 
 It is a real product purchase, not a donation, investment, or promise of future capabilities.
 
