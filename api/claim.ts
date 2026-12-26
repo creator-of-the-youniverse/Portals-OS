@@ -30,6 +30,11 @@ import {
 } from "../lib/cryptoHandoff.ts";
 import { YOUNIVERSE_ROOT_DOMAIN } from "../lib/youniverseRouting.ts";
 import {
+  STANDARD_FREE_CLAIMS,
+  isFoundingTierKey,
+  resolveYouniverseClaimAllowance,
+} from "../lib/foundingTiersCatalog.ts";
+import {
   assertSafeDatabaseTarget,
   DESIGNATED_CREATOR_EMAIL,
   enforceAntiCsrf,
@@ -165,6 +170,47 @@ export default async function handler(req: any, res: any, deps: ClaimHandlerDeps
       }
     };
 
+    // ── Founding bonus claims: Angel 1 total, Archangel 4, Cherubim 11 ─────────
+    // Only consulted after the standard free claim is already used. Fails closed
+    // (no bonus) on any lookup error so a DB fault can never mint extra claims.
+    const hasFoundingBonusClaimCapacity = async (excludeHandle: string | null): Promise<boolean> => {
+      try {
+        const tierRows = await sql`
+          SELECT m.founding_tier
+          FROM public.founding_angel_memberships m
+          JOIN public.youniverse_identities yi ON yi.identity_id = m.identity_id
+          WHERE lower(btrim(yi.email)) = ${normalizedEmail}
+            AND m.status = 'active'
+          LIMIT 5
+        `;
+        const allowance = Math.max(
+          STANDARD_FREE_CLAIMS,
+          ...(Array.isArray(tierRows) ? tierRows : []).map((r: any) =>
+            resolveYouniverseClaimAllowance(isFoundingTierKey(r?.founding_tier) ? r.founding_tier : null)
+          )
+        );
+        if (allowance <= STANDARD_FREE_CLAIMS) return false;
+
+        const countRows = excludeHandle
+          ? await sql`
+              SELECT COUNT(*)::int AS claim_count FROM youniverse_identities
+              WHERE email = ${normalizedEmail} AND plan = 'free' AND username != ${excludeHandle}
+            `
+          : await sql`
+              SELECT COUNT(*)::int AS claim_count FROM youniverse_identities
+              WHERE email = ${normalizedEmail} AND plan = 'free'
+            `;
+        const claimCount = Number(countRows?.[0]?.claim_count);
+        if (!Number.isInteger(claimCount) || claimCount < 0) return false;
+        return claimCount < allowance;
+      } catch (err: any) {
+        if (!isUndefinedTableError(err)) {
+          console.warn("[/api/claim] Founding bonus claim lookup failed; denying bonus:", err?.message ?? err);
+        }
+        return false;
+      }
+    };
+
     // ── Check if handle already exists in DB ────────────────────
     const existing = await sql`
       SELECT identity_id, username, email, email_verified_at, plan
@@ -208,11 +254,14 @@ export default async function handler(req: any, res: any, deps: ClaimHandlerDeps
         `;
 
         if (otherFreeClaims.length > 0 || (await hasProvisionedCreatorAccount())) {
-          return res.status(402).json({
-            status: "payment_required",
-            error: "payment_required",
-            message: "A free Youniverse has already been claimed with this email. Upgrade to create additional Youniverses.",
-          });
+          const isCreatorAccount = await hasProvisionedCreatorAccount();
+          if (isCreatorAccount || !(await hasFoundingBonusClaimCapacity(cleanHandle))) {
+            return res.status(402).json({
+              status: "payment_required",
+              error: "payment_required",
+              message: "All Youniverse claims available to this email have been used. Founding Archangels receive 3 additional claims and Founding Cherubim receive 10.",
+            });
+          }
         }
       }
 
@@ -254,11 +303,14 @@ export default async function handler(req: any, res: any, deps: ClaimHandlerDeps
         `;
 
         if (existingEmailClaims.length > 0 || (await hasProvisionedCreatorAccount())) {
-          return res.status(402).json({
-            status: "payment_required",
-            error: "payment_required",
-            message: "A free Youniverse has already been claimed with this email. Upgrade to create additional Youniverses.",
-          });
+          const isCreatorAccount = await hasProvisionedCreatorAccount();
+          if (isCreatorAccount || !(await hasFoundingBonusClaimCapacity(null))) {
+            return res.status(402).json({
+              status: "payment_required",
+              error: "payment_required",
+              message: "All Youniverse claims available to this email have been used. Founding Archangels receive 3 additional claims and Founding Cherubim receive 10.",
+            });
+          }
         }
       } else if (!deps.signHandoffToken) {
         assertHandoffSigningConfigured();

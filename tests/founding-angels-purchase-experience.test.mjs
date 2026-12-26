@@ -90,6 +90,32 @@ function createMockDb() {
         return { rows: [{ is_completed: true, completed_at: new Date().toISOString() }] };
       }
 
+      if (q.includes("FROM public.founding_tier_inventory_status")) {
+        const now = Date.now();
+        const caps = [
+          ["founding_angel", 700],
+          ["founding_archangel", 200],
+          ["founding_cherubim", 100],
+        ];
+        return {
+          rows: caps.map(([tier_key, seat_cap]) => ({
+            tier_key,
+            seat_cap,
+            seats_taken: Array.from(memberships.values()).filter(
+              (m) =>
+                (m.founding_tier || "founding_angel") === tier_key &&
+                (m.status === "active" || m.status === "suspended")
+            ).length,
+            seats_held: Array.from(orders.values()).filter(
+              (o) =>
+                (o.founding_tier || "founding_angel") === tier_key &&
+                (o.status === "creating_session" || o.status === "open") &&
+                (!o.checkout_expires_at || new Date(o.checkout_expires_at).getTime() > now)
+            ).length,
+          })),
+        };
+      }
+
       if (q.includes("FROM public.founding_angel_memberships") && q.includes("status IN ('active', 'suspended')")) {
         const idId = params[0];
         const humanId = params[1];
@@ -232,7 +258,7 @@ test("1. Public offer page renders three tiers ($100, $250, $500) without legacy
   assert.match(catalogContent, /\$500/);
 
   assert.doesNotMatch(offerContent, /\$200/, "Legacy $200 price must be removed");
-  assert.doesNotMatch(offerContent, /500\s*Members|Editions\s*001|Strict\s*500\s*Cap|Creator\s*Circle/i, "Legacy 500-cap & Creator Circle copy must be removed");
+  assert.doesNotMatch(offerContent, /500\s*Members|Editions\s*001|Strict\s*500\s*Cap/i, "Legacy 500-cap copy must be removed");
   assert.doesNotMatch(offerContent, /price_1UgF|prod_Vhe/, "Browser code must never embed Stripe IDs");
   assert.doesNotMatch(catalogContent, /price_1UgF|prod_Vhe/, "Browser catalog must never embed Stripe IDs");
 

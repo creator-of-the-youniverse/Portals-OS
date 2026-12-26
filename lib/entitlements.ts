@@ -20,6 +20,7 @@ import {
   type FoundingTierKey,
   getFoundingTierDisplay,
   isFoundingTierKey,
+  resolveYouniverseClaimAllowance,
 } from "./foundingTiersCatalog.ts";
 
 export interface ServerEntitlements {
@@ -40,6 +41,8 @@ export interface ServerEntitlements {
     status: string | null;
     grantedAt: string | null;
   };
+  /** 1 standard free claim + Founding bonus claims (active membership only). */
+  youniverseClaimAllowance: number;
 }
 
 function isUndefinedTableError(err: any): boolean {
@@ -226,5 +229,8 @@ export async function resolveIdentityEntitlements(
       status: faMembership?.status ? String(faMembership.status) : null,
       grantedAt: faMembership?.granted_at ? String(faMembership.granted_at) : null,
     },
+    youniverseClaimAllowance: resolveYouniverseClaimAllowance(
+      isActiveFoundingMember ? resolvedTier : null
+    ),
   };
 }
