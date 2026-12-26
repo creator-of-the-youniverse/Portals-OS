@@ -4,12 +4,12 @@
  * Browser-safe display catalog + commercial terms for the three paid Founding
  * membership tiers above the Free Homeverse / Citizen experience.
  *
- * COMMERCIAL TERMS (final specification — mirrored by Migration 020):
- *   Angel      $100 once · lifetime · 700 places · +0 bonus claims (1 total)
- *   Archangel  $250 once · lifetime · 200 places · +3 bonus claims (4 total)
- *   Cherubim   $500 once · lifetime · 100 places · +10 bonus claims (11 total)
- *   Program total: 1,000 memberships. No renewals. Non-transferable.
- *   Every eligible person: 1 standard free Youniverse claim. Homeverse free for all.
+ * COMMERCIAL TERMS (mirrored by Migration 021):
+ *   Angel      $99 once  · 1 year core membership · 700 places · 1 claim total
+ *   Archangel  $249 once · 1 year core membership · 200 places · 3 claims total
+ *   Cherubim   $999 once · lifetime core membership · 100 places · 10 claims total
+ *   Program total: 1,000. No automatic renewals. Non-transferable.
+ *   Totals include the one standard free Youniverse claim.
  *
  * SECURITY BOUNDARY:
  *  - Contains ONLY public display metadata and public commercial terms.
@@ -33,7 +33,6 @@ export const FOUNDING_PROGRAM = {
   totalSeats: 1000,
   renewals: false,
   transferable: false,
-  lifetime: true,
   homeverseFreeForEveryone: true,
   historicalRecognitionPermanent: true,
 } as const;
@@ -86,9 +85,9 @@ export const FOUNDING_TIERS_DISPLAY: readonly FoundingTierDisplay[] = [
     name: "Founding Angel",
     shortName: "Angel",
     rankLevel: 1,
-    priceDollars: 100,
-    priceDisplay: "$100",
-    billingLabel: "Lifetime membership · One-time payment · No renewals",
+    priceDollars: 99,
+    priceDisplay: "$99",
+    billingLabel: "One-time payment · 1 year of membership included",
     seatCap: 700,
     bonusClaims: 0,
     accentHex: "#fbbf24",
@@ -103,6 +102,8 @@ export const FOUNDING_TIERS_DISPLAY: readonly FoundingTierDisplay[] = [
           "Lifetime Founding Angel designation",
           "Unique founding identification number",
           "Permanent recognition on the Youniverse Founding Wall",
+          "One year of core membership included",
+          "50% off eligible future membership pricing, for life",
           "Exclusive Founding Angel digital badge",
           "Elevated Angel status in the official Youniverse Discord",
           "Access to the private Angels community channel",
@@ -122,11 +123,11 @@ export const FOUNDING_TIERS_DISPLAY: readonly FoundingTierDisplay[] = [
     name: "Founding Archangel",
     shortName: "Archangel",
     rankLevel: 2,
-    priceDollars: 250,
-    priceDisplay: "$250",
-    billingLabel: "Lifetime membership · One-time payment · No renewals",
+    priceDollars: 249,
+    priceDisplay: "$249",
+    billingLabel: "One-time payment · 1 year of membership included",
     seatCap: 200,
-    bonusClaims: 3,
+    bonusClaims: 2,
     accentHex: "#60a5fa",
     eyebrow: "The Elevated Circle",
     tagline:
@@ -139,9 +140,11 @@ export const FOUNDING_TIERS_DISPLAY: readonly FoundingTierDisplay[] = [
           "Distinguished Founding Archangel designation",
           "Exclusive Archangel digital badge and visual identity",
           "Elevated recognition on the Founding Wall",
+          "One year of core membership included",
+          "50% off eligible future membership pricing, for life",
           "Higher-tier Archangel Discord status",
           "Access to the private Archangel community channel",
-          "Three additional Youniverse claims, beyond the standard free claim",
+          "Three Youniverse claims in total, including the standard free claim",
           "Early access to designated new features and releases",
           "Invitations to selected product demonstrations and previews",
           "Opportunities to participate in selected development discussions",
@@ -158,11 +161,11 @@ export const FOUNDING_TIERS_DISPLAY: readonly FoundingTierDisplay[] = [
     name: "Founding Cherubim",
     shortName: "Cherubim",
     rankLevel: 3,
-    priceDollars: 500,
-    priceDisplay: "$500",
-    billingLabel: "Lifetime membership · One-time payment · No renewals",
+    priceDollars: 999,
+    priceDisplay: "$999",
+    billingLabel: "One-time payment · Lifetime core membership",
     seatCap: 100,
-    bonusClaims: 10,
+    bonusClaims: 9,
     accentHex: "#e879f9",
     eyebrow: "The Inner Circle · Highest Founding Designation",
     tagline:
@@ -173,11 +176,12 @@ export const FOUNDING_TIERS_DISPLAY: readonly FoundingTierDisplay[] = [
         title: "The Inner Circle",
         items: [
           "Permanent Founding Cherubim designation",
+          "Lifetime core membership",
           "Exclusive Cherubim digital insignia",
           "Highest-tier recognition on the Founding Wall",
           "Elevated Cherubim Discord status",
           "Access to the private Cherubim community channel",
-          "Ten additional Youniverse claims, beyond the standard free claim",
+          "Ten Youniverse claims in total, including the standard free claim",
           "Exclusive access to the Creator Circle",
           "Invitations to private Creator Circle discussions and experiences",
           "Opportunities for direct conversations with the Creator of the Youniverse",
@@ -226,8 +230,17 @@ export const FOUNDING_TIER_SEAT_CAPS: Readonly<Record<FoundingTierKey, number>> 
 /** Canonical bonus claims beyond the standard free claim. */
 export const FOUNDING_TIER_BONUS_CLAIMS: Readonly<Record<FoundingTierKey, number>> = {
   founding_angel: 0,
-  founding_archangel: 3,
-  founding_cherubim: 10,
+  founding_archangel: 2,
+  founding_cherubim: 9,
+};
+
+/**
+ * Buyers under the earlier terms keep the claims they bought. Their orders are
+ * recognisable by the amount paid (new amounts are 9900 / 24900 / 99900).
+ */
+const EARLIER_TERMS_BONUS_CLAIMS: Readonly<Record<number, number>> = {
+  25000: 3,
+  50000: 10,
 };
 
 export function isFoundingTierKey(value: unknown): value is FoundingTierKey {
@@ -247,8 +260,13 @@ export function getFoundingTierDisplay(tier: FoundingTierKey): FoundingTierDispl
  * Total Youniverse claims an identity may hold:
  * 1 standard free claim + bonus claims for an ACTIVE founding membership.
  */
-export function resolveYouniverseClaimAllowance(activeTier: FoundingTierKey | null | undefined): number {
-  return STANDARD_FREE_CLAIMS + (activeTier && isFoundingTierKey(activeTier) ? FOUNDING_TIER_BONUS_CLAIMS[activeTier] : 0);
+export function resolveYouniverseClaimAllowance(
+  activeTier: FoundingTierKey | null | undefined,
+  paidAmountCents?: number | null
+): number {
+  if (!activeTier || !isFoundingTierKey(activeTier)) return STANDARD_FREE_CLAIMS;
+  const earlier = paidAmountCents != null ? EARLIER_TERMS_BONUS_CLAIMS[paidAmountCents] : undefined;
+  return STANDARD_FREE_CLAIMS + (earlier ?? FOUNDING_TIER_BONUS_CLAIMS[activeTier]);
 }
 
 /**

@@ -176,8 +176,9 @@ export default async function handler(req: any, res: any, deps: ClaimHandlerDeps
     const hasFoundingBonusClaimCapacity = async (excludeHandle: string | null): Promise<boolean> => {
       try {
         const tierRows = await sql`
-          SELECT m.founding_tier
+          SELECT m.founding_tier, o.amount_cents
           FROM public.founding_angel_memberships m
+          LEFT JOIN public.founding_angel_orders o ON o.id = m.order_id
           JOIN public.youniverse_identities yi ON yi.identity_id = m.identity_id
           WHERE lower(btrim(yi.email)) = ${normalizedEmail}
             AND m.status = 'active'
@@ -186,7 +187,10 @@ export default async function handler(req: any, res: any, deps: ClaimHandlerDeps
         const allowance = Math.max(
           STANDARD_FREE_CLAIMS,
           ...(Array.isArray(tierRows) ? tierRows : []).map((r: any) =>
-            resolveYouniverseClaimAllowance(isFoundingTierKey(r?.founding_tier) ? r.founding_tier : null)
+            resolveYouniverseClaimAllowance(
+              isFoundingTierKey(r?.founding_tier) ? r.founding_tier : null,
+              r?.amount_cents
+            )
           )
         );
         if (allowance <= STANDARD_FREE_CLAIMS) return false;
@@ -259,7 +263,7 @@ export default async function handler(req: any, res: any, deps: ClaimHandlerDeps
             return res.status(402).json({
               status: "payment_required",
               error: "payment_required",
-              message: "All Youniverse claims available to this email have been used. Founding Archangels receive 3 additional claims and Founding Cherubim receive 10.",
+              message: "All Youniverse claims available to this email have been used. Founding Archangels have 3 claims in total and Founding Cherubim have 10.",
             });
           }
         }
@@ -308,7 +312,7 @@ export default async function handler(req: any, res: any, deps: ClaimHandlerDeps
             return res.status(402).json({
               status: "payment_required",
               error: "payment_required",
-              message: "All Youniverse claims available to this email have been used. Founding Archangels receive 3 additional claims and Founding Cherubim receive 10.",
+              message: "All Youniverse claims available to this email have been used. Founding Archangels have 3 claims in total and Founding Cherubim have 10.",
             });
           }
         }

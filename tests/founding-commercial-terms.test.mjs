@@ -2,9 +2,9 @@
  * tests/founding-commercial-terms.test.mjs
  *
  * Verification suite for the final Founding Generation commercial terms:
- *   - Angel      $100 once · lifetime · 700 places · +0 bonus claims (1 total)
- *   - Archangel  $250 once · lifetime · 200 places · +3 bonus claims (4 total)
- *   - Cherubim   $500 once · lifetime · 100 places · +10 bonus claims (11 total)
+ *   - Angel      $99 once · 1 year · 700 places · +0 bonus claims (1 total)
+ *   - Archangel  $249 once · 1 year · 200 places · +2 bonus claims (3 total)
+ *   - Cherubim   $999 once · lifetime · 100 places · +9 bonus claims (10 total)
  *   - Total inventory: 1,000 · No renewals · Non-transferable · Homeverse free
  */
 
@@ -30,35 +30,35 @@ import stripeHandler from "../api/stripe/[action].ts";
 import claimHandler from "../api/claim.ts";
 
 const CANONICAL_PRICES = {
-  price_1UgFWb6Q96imWgeoPInV6gL1: {
-    id: "price_1UgFWb6Q96imWgeoPInV6gL1",
+  price_1Uqs2X6Q96imWgeoSBGtoxhQ: {
+    id: "price_1Uqs2X6Q96imWgeoSBGtoxhQ",
     active: true,
     type: "one_time",
     recurring: null,
     currency: "usd",
-    unit_amount: 10000,
+    unit_amount: 9900,
     livemode: false,
     product: "prod_VheqtyGR0nqCs5",
     metadata: { kind: "full", rank_key: "founding_angel" },
   },
-  price_1UgFX36Q96imWgeoziMdQxi3: {
-    id: "price_1UgFX36Q96imWgeoziMdQxi3",
+  price_1Uqs2Y6Q96imWgeoJGkVdZ7i: {
+    id: "price_1Uqs2Y6Q96imWgeoJGkVdZ7i",
     active: true,
     type: "one_time",
     recurring: null,
     currency: "usd",
-    unit_amount: 25000,
+    unit_amount: 24900,
     livemode: false,
     product: "prod_Vheq71qMXCYMbl",
     metadata: { kind: "full", rank_key: "founding_archangel" },
   },
-  price_1UgFXV6Q96imWgeoU0pG95bi: {
-    id: "price_1UgFXV6Q96imWgeoU0pG95bi",
+  price_1Uqs2Z6Q96imWgeoai4GKtFv: {
+    id: "price_1Uqs2Z6Q96imWgeoai4GKtFv",
     active: true,
     type: "one_time",
     recurring: null,
     currency: "usd",
-    unit_amount: 50000,
+    unit_amount: 99900,
     livemode: false,
     product: "prod_VherUKJrLMeat3",
     metadata: { kind: "full", rank_key: "founding_cherubim" },
@@ -345,7 +345,6 @@ test("1. Catalog encodes final commercial terms and leaks no Stripe IDs or serve
   assert.strictEqual(FOUNDING_PROGRAM.totalSeats, 1000);
   assert.strictEqual(FOUNDING_PROGRAM.renewals, false);
   assert.strictEqual(FOUNDING_PROGRAM.transferable, false);
-  assert.strictEqual(FOUNDING_PROGRAM.lifetime, true);
   assert.strictEqual(FOUNDING_PROGRAM.homeverseFreeForEveryone, true);
   assert.strictEqual(FOUNDING_PROGRAM.historicalRecognitionPermanent, true);
 
@@ -363,36 +362,36 @@ test("1. Catalog encodes final commercial terms and leaks no Stripe IDs or serve
 
   assert.deepStrictEqual(FOUNDING_TIER_BONUS_CLAIMS, {
     founding_angel: 0,
-    founding_archangel: 3,
-    founding_cherubim: 10,
+    founding_archangel: 2,
+    founding_cherubim: 9,
   });
 
   const angel = getFoundingTierDisplay("founding_angel");
   const archangel = getFoundingTierDisplay("founding_archangel");
   const cherubim = getFoundingTierDisplay("founding_cherubim");
 
-  assert.strictEqual(angel.priceDollars, 100);
-  assert.strictEqual(angel.priceCents, 10000);
+  assert.strictEqual(angel.priceDollars, 99);
+  assert.strictEqual(angel.priceCents, 9900);
   assert.strictEqual(angel.seatCap, 700);
   assert.strictEqual(angel.bonusClaims, 0);
   assert.strictEqual(angel.totalClaims, 1);
 
-  assert.strictEqual(archangel.priceDollars, 250);
-  assert.strictEqual(archangel.priceCents, 25000);
+  assert.strictEqual(archangel.priceDollars, 249);
+  assert.strictEqual(archangel.priceCents, 24900);
   assert.strictEqual(archangel.seatCap, 200);
-  assert.strictEqual(archangel.bonusClaims, 3);
-  assert.strictEqual(archangel.totalClaims, 4);
+  assert.strictEqual(archangel.bonusClaims, 2);
+  assert.strictEqual(archangel.totalClaims, 3);
 
-  assert.strictEqual(cherubim.priceDollars, 500);
-  assert.strictEqual(cherubim.priceCents, 50000);
+  assert.strictEqual(cherubim.priceDollars, 999);
+  assert.strictEqual(cherubim.priceCents, 99900);
   assert.strictEqual(cherubim.seatCap, 100);
-  assert.strictEqual(cherubim.bonusClaims, 10);
-  assert.strictEqual(cherubim.totalClaims, 11);
+  assert.strictEqual(cherubim.bonusClaims, 9);
+  assert.strictEqual(cherubim.totalClaims, 10);
 
   assert.strictEqual(resolveYouniverseClaimAllowance(null), 1);
   assert.strictEqual(resolveYouniverseClaimAllowance("founding_angel"), 1);
-  assert.strictEqual(resolveYouniverseClaimAllowance("founding_archangel"), 4);
-  assert.strictEqual(resolveYouniverseClaimAllowance("founding_cherubim"), 11);
+  assert.strictEqual(resolveYouniverseClaimAllowance("founding_archangel"), 3);
+  assert.strictEqual(resolveYouniverseClaimAllowance("founding_cherubim"), 10);
 
   const clientFiles = [
     path.resolve("lib/foundingTiersCatalog.ts"),
@@ -582,7 +581,7 @@ test("4. Fulfillment overflow routes over-cap payment to refund_required_overflo
     id: "ord_overflow_1",
     identity_id: "usr_late_cherubim",
     founding_tier: "founding_cherubim",
-    amount_cents: 50000,
+    amount_cents: 99900,
     currency: "usd",
     status: "open",
     processed_event_ids: [],
@@ -593,7 +592,7 @@ test("4. Fulfillment overflow routes over-cap payment to refund_required_overflo
     {
       id: "cs_overflow_1",
       payment_status: "paid",
-      amount_total: 50000,
+      amount_total: 99900,
       payment_intent: "pi_overflow_1",
       customer: "cus_overflow_1",
       metadata: {
@@ -613,7 +612,7 @@ test("4. Fulfillment overflow routes over-cap payment to refund_required_overflo
   const ord = db.orders.get("ord_overflow_1");
   assert.strictEqual(ord.status, "paid");
   assert.strictEqual(ord.fulfillment_disposition, "refund_required_overflow");
-  assert.strictEqual(ord.refund_obligation_cents, 50000);
+  assert.strictEqual(ord.refund_obligation_cents, 99900);
   assert.strictEqual(ord.refund_execution_status, "refund_required");
   assert.strictEqual(ord.flagged_for_review, true);
   assert.strictEqual(ord.review_reason, "TIER_CAPACITY_OVERFLOW");
@@ -686,7 +685,7 @@ test("5. GET /api/stripe/founding-inventory is public, aggregate-only, rejects P
 // 6. BONUS YOUNIVERSE CLAIMS & ENTITLEMENTS
 // ============================================================================
 
-test("6. /api/claim enforces 1 / 1 / 4 / 11 Youniverse claims and denies bonus when suspended/revoked", async () => {
+test("6. /api/claim enforces 1 / 1 / 3 / 10 Youniverse claims and denies bonus when suspended/revoked", async () => {
   const claimDeps = (sql) => ({
     sql,
     createVerificationToken: async () => ({ rawToken: "tok_test" }),
@@ -724,16 +723,16 @@ test("6. /api/claim enforces 1 / 1 / 4 / 11 Youniverse claims and denies bonus w
     [201, 402]
   );
 
-  // Active Founding Archangel: 4 allowed (1 + 3 bonus), 5th -> 402
+  // Active Founding Archangel: 3 allowed (1 + 2 bonus), 4th -> 402
   assert.deepStrictEqual(
-    await runClaims("arch@example.com", 5, { founding_tier: "founding_archangel", status: "active" }),
-    [201, 201, 201, 201, 402]
+    await runClaims("arch@example.com", 4, { founding_tier: "founding_archangel", status: "active" }),
+    [201, 201, 201, 402]
   );
 
-  // Active Founding Cherubim: 11 allowed (1 + 10 bonus), 12th -> 402
+  // Active Founding Cherubim: 10 allowed (1 + 9 bonus), 11th -> 402
   assert.deepStrictEqual(
-    await runClaims("cherub@example.com", 12, { founding_tier: "founding_cherubim", status: "active" }),
-    [201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 402]
+    await runClaims("cherub@example.com", 11, { founding_tier: "founding_cherubim", status: "active" }),
+    [201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 402]
   );
 
   // Suspended Archangel: bonus denied, capped at 1
@@ -765,8 +764,10 @@ test("7. resolveIdentityEntitlements returns accurate youniverseClaimAllowance",
   const cases = [
     { row: null, expected: 1 },
     { row: { member_number: 1, status: "active", founding_tier: "founding_angel", granted_at: "2026-01-01" }, expected: 1 },
-    { row: { member_number: 2, status: "active", founding_tier: "founding_archangel", granted_at: "2026-01-01" }, expected: 4 },
-    { row: { member_number: 3, status: "active", founding_tier: "founding_cherubim", granted_at: "2026-01-01" }, expected: 11 },
+    { row: { member_number: 2, status: "active", founding_tier: "founding_archangel", granted_at: "2026-01-01" }, expected: 3 },
+    { row: { member_number: 3, status: "active", founding_tier: "founding_cherubim", granted_at: "2026-01-01" }, expected: 10 },
+    { row: { member_number: 5, status: "active", founding_tier: "founding_archangel", paid_amount_cents: 25000 }, expected: 4 },
+    { row: { member_number: 6, status: "active", founding_tier: "founding_cherubim", paid_amount_cents: 50000 }, expected: 11 },
     { row: { member_number: 4, status: "suspended", founding_tier: "founding_cherubim", granted_at: "2026-01-01" }, expected: 1 },
   ];
 
@@ -774,4 +775,13 @@ test("7. resolveIdentityEntitlements returns accurate youniverseClaimAllowance",
     const ent = await resolveIdentityEntitlements(makeEntitlementDb(c.row), "id_test", "free");
     assert.strictEqual(ent.youniverseClaimAllowance, c.expected);
   }
+});
+
+test("8. Migration 021 adds the new prices and keeps earlier amounts valid", () => {
+  const sql = fs.readFileSync("db/migrations/021_founding_offer_v2.sql", "utf8");
+  assert.match(sql, /amount_cents IN \(10000, 20000, 25000, 50000, 9900, 24900, 99900\)/);
+  assert.match(sql, /price_cents = 9900\s+AND bonus_claims = 0/);
+  assert.match(sql, /price_cents = 24900 AND bonus_claims = 2/);
+  assert.match(sql, /price_cents = 99900 AND bonus_claims = 9/);
+  assert.doesNotMatch(sql, /DELETE FROM|DROP TABLE/);
 });

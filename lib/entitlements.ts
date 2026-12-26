@@ -85,7 +85,7 @@ async function queryFoundingAngelMembership(
     if (typeof db?.query === "function") {
       const res = humanId
         ? await db.query(
-            `SELECT member_number, status, founding_tier, granted_at
+            `SELECT member_number, status, founding_tier, granted_at, (SELECT o.amount_cents FROM public.founding_angel_orders o WHERE o.id = order_id) AS paid_amount_cents
              FROM public.founding_angel_memberships
              WHERE identity_id = $1 OR human_id = $2
              ORDER BY CASE WHEN status = 'active' THEN 0 WHEN status = 'suspended' THEN 1 ELSE 2 END,
@@ -94,7 +94,7 @@ async function queryFoundingAngelMembership(
             [identityId, humanId]
           )
         : await db.query(
-            `SELECT member_number, status, founding_tier, granted_at
+            `SELECT member_number, status, founding_tier, granted_at, (SELECT o.amount_cents FROM public.founding_angel_orders o WHERE o.id = order_id) AS paid_amount_cents
              FROM public.founding_angel_memberships
              WHERE identity_id = $1
              LIMIT 1`,
@@ -105,7 +105,7 @@ async function queryFoundingAngelMembership(
 
     const rows = humanId
       ? await db`
-          SELECT member_number, status, founding_tier, granted_at
+          SELECT member_number, status, founding_tier, granted_at, (SELECT o.amount_cents FROM public.founding_angel_orders o WHERE o.id = order_id) AS paid_amount_cents
           FROM public.founding_angel_memberships
           WHERE identity_id = ${identityId} OR human_id = ${humanId}
           ORDER BY CASE WHEN status = 'active' THEN 0 WHEN status = 'suspended' THEN 1 ELSE 2 END,
@@ -113,7 +113,7 @@ async function queryFoundingAngelMembership(
           LIMIT 1
         `
       : await db`
-          SELECT member_number, status, founding_tier, granted_at
+          SELECT member_number, status, founding_tier, granted_at, (SELECT o.amount_cents FROM public.founding_angel_orders o WHERE o.id = order_id) AS paid_amount_cents
           FROM public.founding_angel_memberships
           WHERE identity_id = ${identityId}
           LIMIT 1
@@ -230,7 +230,8 @@ export async function resolveIdentityEntitlements(
       grantedAt: faMembership?.granted_at ? String(faMembership.granted_at) : null,
     },
     youniverseClaimAllowance: resolveYouniverseClaimAllowance(
-      isActiveFoundingMember ? resolvedTier : null
+      isActiveFoundingMember ? resolvedTier : null,
+      (faMembership as any)?.paid_amount_cents
     ),
   };
 }

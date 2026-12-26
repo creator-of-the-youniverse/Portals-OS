@@ -504,7 +504,7 @@ function createMockDb() {
         const ord = {
           id,
           identity_id: params[0],
-          amount_cents: typeof params[1] === "number" ? params[1] : 10000,
+          amount_cents: typeof params[1] === "number" ? params[1] : 9900,
           livemode: typeof params[2] === "boolean" ? params[2] : false,
           stripe_idempotency_key: params[3] || params[2],
           founding_tier: params[4] || "founding_angel",
@@ -704,12 +704,12 @@ function createMockDb() {
 
 function mockStripePriceForAngel() {
   return {
-    id: "price_1UgFWb6Q96imWgeoPInV6gL1",
+    id: "price_1Uqs2X6Q96imWgeoSBGtoxhQ",
     active: true,
     type: "one_time",
     recurring: null,
     currency: "usd",
-    unit_amount: 10000,
+    unit_amount: 9900,
     livemode: false,
     product: "prod_VheqtyGR0nqCs5",
     metadata: { kind: "full", rank_key: "founding_angel" },
@@ -744,7 +744,7 @@ test("AH01: Authenticated identity derivation isolation", async () => {
   const storedOrder = db.orders.get(result.orderId);
   assert.equal(storedOrder.identity_id, authenticatedIdentityId);
   assert.equal(storedOrder.founding_tier, "founding_angel");
-  assert.equal(storedOrder.amount_cents, 10000);
+  assert.equal(storedOrder.amount_cents, 9900);
 });
 
 test("AH02: Unauthenticated checkout request fails closed", async () => {

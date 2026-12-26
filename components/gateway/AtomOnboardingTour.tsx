@@ -55,7 +55,7 @@ const TOUR_BEATS: BeatConfig[] = [
     id: "FOUNDING_ANGEL",
     speaker: "ATOM",
     message:
-      "Founding Angel ($100) — a one-time purchase to establish your place among the Founding Members of ItsYouOnline.",
+      "Founding Angel ($99) — a one-time purchase to establish your place among the Founding Members of ItsYouOnline.",
     nextLabel: "Next ->",
     highlightSelector: '[data-testid="tier-card-founding_angel"]',
   },
@@ -63,7 +63,7 @@ const TOUR_BEATS: BeatConfig[] = [
     id: "FOUNDING_ARCHANGEL",
     speaker: "ATOM",
     message:
-      "Founding Archangel ($250) — the second one-time founding membership level in ItsYouOnline.",
+      "Founding Archangel ($249) — the second one-time founding membership level in ItsYouOnline.",
     nextLabel: "Next ->",
     highlightSelector: '[data-testid="tier-card-founding_archangel"]',
   },
@@ -71,7 +71,7 @@ const TOUR_BEATS: BeatConfig[] = [
     id: "FOUNDING_CHERUBIM",
     speaker: "ATOM",
     message:
-      "Founding Cherubim ($500) — the highest one-time founding membership level currently offered. Click Next to return to the Gateway.",
+      "Founding Cherubim ($999) — the highest one-time founding membership level currently offered. Click Next to return to the Gateway.",
     nextLabel: "Return ->",
     highlightSelector: '[data-testid="tier-card-founding_cherubim"]',
   },

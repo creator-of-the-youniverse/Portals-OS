@@ -261,7 +261,7 @@ const Settings: React.FC = () => {
                         Founding Memberships
                       </p>
                       <p className="text-[11px] text-white/65 leading-relaxed">
-                        One-time Founding Angel ($100), Archangel ($250), or Cherubim ($500) membership levels.
+                        One-time Founding Angel ($99), Archangel ($249), or Cherubim ($999) membership levels.
                       </p>
                     </div>
                     <a

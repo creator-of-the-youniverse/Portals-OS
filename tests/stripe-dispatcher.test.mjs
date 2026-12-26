@@ -504,12 +504,12 @@ async function runTests() {
       stripe: {
         prices: {
           retrieve: async () => ({
-            id: "price_1UgFWb6Q96imWgeoPInV6gL1",
+            id: "price_1Uqs2X6Q96imWgeoSBGtoxhQ",
             active: true,
             type: "one_time",
             recurring: null,
             currency: "usd",
-            unit_amount: 10000,
+            unit_amount: 9900,
             livemode: true,
             product: "prod_VheqtyGR0nqCs5",
             metadata: { kind: "full", rank_key: "founding_angel" },

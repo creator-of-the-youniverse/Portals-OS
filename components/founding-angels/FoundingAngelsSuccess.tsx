@@ -268,11 +268,11 @@ export const FoundingAngelsSuccess: React.FC<FoundingAngelsSuccessProps> = ({ on
                 </p>
                 <p className="text-[11px] font-mono text-white/70 mt-2">
                   {tierDisplay.bonusClaims > 0
-                    ? `1 standard Youniverse claim + ${tierDisplay.bonusClaims} bonus claims (${tierDisplay.totalClaims} total)`
+                    ? `${tierDisplay.totalClaims} Youniverse name claims in total`
                     : "1 standard free Youniverse claim included"}
                 </p>
                 <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-white/45 mt-1">
-                  Lifetime membership · Non-transferable
+                  {tierDisplay.billingLabel} · Non-transferable
                 </p>
               </div>
 
