@@ -154,15 +154,16 @@ Visitor lands at itsyouonline.com
 - Full access to Portals OS desktop, Atom companion, offline Books OS local vault, and community radio.
 
 ### 7.2 Founding Membership Tiers
-| Tier | Level | Price (one-time, USD) |
-|---|---|---|
-| Founding Angel | 1 | $100 |
-| Founding Archangel | 2 | $250 |
-| Founding Cherubim | 3 | $500 |
+| Tier | Level | Price (one-time, USD) | Seats | Youniverse claims (total) |
+|---|---|---|---|---|
+| Founding Angel | 1 | $100 | 700 | 1 (standard free claim) |
+| Founding Archangel | 2 | $250 | 200 | 4 (standard + 3 bonus) |
+| Founding Cherubim | 3 | $500 | 100 | 11 (standard + 10 bonus) |
+| **Total** | — | — | **1,000** | Homeverse free for everyone |
 
-Source of truth: `lib/foundingTiersCatalog.ts` (display) and `lib/foundingTiersServer.ts` (verified Stripe catalog).
+Source of truth: `lib/foundingTiersCatalog.ts` (display and commercial terms), `lib/foundingTiersServer.ts` (verified Stripe catalog) and `db/migrations/020_founding_generation_inventory.sql` (seat caps).
 
-- One-time purchase, no recurring billing, no equity. Upgrades between tiers are not yet enabled.
+- One-time payment, lifetime membership, no renewals, no equity, non-transferable. The founding program is capped at 1,000 memberships; a tier closes when its seats are taken.
 - Benefits are limited to verified capabilities (see §15.2).
 - Integrated via Stripe webhooks with idempotent reconciliation.
 
@@ -394,13 +395,14 @@ The topology is part of the **identity and sovereignty architecture**, not merel
 
 ### 15.2 Founding Membership Tiers
 
-| Tier | Level | Price (one-time, USD) |
-|---|---|---|
-| Founding Angel | 1 | $100 |
-| Founding Archangel | 2 | $250 |
-| Founding Cherubim | 3 | $500 |
+| Tier | Level | Price (one-time, USD) | Seats | Youniverse claims (total) |
+|---|---|---|---|---|
+| Founding Angel | 1 | $100 | 700 | 1 (standard free claim) |
+| Founding Archangel | 2 | $250 | 200 | 4 (standard + 3 bonus) |
+| Founding Cherubim | 3 | $500 | 100 | 11 (standard + 10 bonus) |
+| **Total** | — | — | **1,000** | Homeverse free for everyone |
 
-Source of truth: `lib/foundingTiersCatalog.ts` (display) and `lib/foundingTiersServer.ts` (verified Stripe catalog).
+Source of truth: `lib/foundingTiersCatalog.ts` (display and commercial terms), `lib/foundingTiersServer.ts` (verified Stripe catalog) and `db/migrations/020_founding_generation_inventory.sql` (seat caps).
 
 A real **product purchase** — not a donation, investment, or promise of future capabilities.
 
