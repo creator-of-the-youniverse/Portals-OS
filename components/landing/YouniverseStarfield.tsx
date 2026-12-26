@@ -44,6 +44,7 @@ import {
 import { StarfieldContextMenu } from "./StarfieldContextMenu";
 import { MultiverseObservatoryWindow } from "./MultiverseObservatoryWindow";
 import { ConstellationManagerModal, StarDetailsModal } from "./ConstellationManagerModal";
+import { TagPopout } from "../TagPopout";
 
 export interface PortalExclusionOverride {
   centerX: number;
@@ -1494,9 +1495,11 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
 
       {/* Owner Starfield Toolbar */}
       {isSignedIn && (
-        <div
-          data-testid="starfield-owner-toolbar"
-          className="fixed top-3 left-3 z-30 pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 text-[11px] font-mono text-white/85 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,0.6)]"
+        <TagPopout
+          label="Star tools"
+          testId="starfield-owner-toolbar"
+          className="fixed top-3 left-3 z-30"
+          icon={<Sparkles className="h-4 w-4 text-cyan-200" />}
         >
           <button
             type="button"
@@ -1539,9 +1542,9 @@ export const YouniverseStarfield: React.FC<YouniverseStarfieldProps> = ({
             className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sky-200 hover:bg-white/10 transition-colors cursor-pointer"
           >
             <Telescope className="h-3 w-3" />
-            <span className="hidden sm:inline">Observatory</span>
+            <span>Observatory</span>
           </button>
-        </div>
+        </TagPopout>
       )}
 
       {/* Persistence Error Banner */}

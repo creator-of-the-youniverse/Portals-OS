@@ -4,6 +4,7 @@ import React, { useRef, useState, useEffect, useCallback } from "react";
 // import { card } from "@/components/ui/card"; // Assuming 'card' is a shadcn/ui component - Unused in provided code
 import { MessageSquareText } from 'lucide-react'; // Using lucide-react for icons
 import { cn } from "@/lib/utils";
+import { useDraggable } from "./TagPopout";
 import {
     registerBubbleCallback,
     registerTourBubbleCallback,
@@ -70,6 +71,9 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
     const [isHovered, setIsHovered] = useState(false);
     const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
     const [tourBubble, setTourBubble] = useState<InteractiveTourBubble | null>(null);
+    // ATOM stays a small button until tapped, so it does not cover the page.
+    const [tourOpen, setTourOpen] = useState(false);
+    const atomDrag = useDraggable("ATOM guide");
     const [tourBubblePos, setTourBubblePos] = useState<{ x: number; y: number }>({
         x: typeof window !== 'undefined' ? window.innerWidth / 2 : 300,
         y: typeof window !== 'undefined' ? window.innerHeight * 0.42 : 260,
@@ -192,6 +196,8 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
             if (target.closest('[data-starfield-gesture], [data-at-symbol], [data-starfield-canvas]')) {
                 return;
             }
+            // Popout tags open on the first tap and can be dragged.
+            if (target.closest('[data-tag-popout]')) return;
             // Find the nearest interactive ancestor
             let interactiveEl: HTMLElement | null = null;
             let el: HTMLElement | null = target;
@@ -1002,7 +1008,23 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                 style={{ mixBlendMode: 'difference' }}
             />
 
-            {tourBubble && (
+            {tourBubble && !tourOpen && (
+                <button
+                    type="button"
+                    data-testid="atom-tour-open-btn"
+                    aria-label="Open ATOM guide"
+                    title="Open ATOM guide"
+                    data-tag-popout
+                    onPointerDown={atomDrag.startDrag}
+                    onClick={() => !atomDrag.moved.current && setTourOpen(true)}
+                    className="fixed bottom-4 left-4 z-10002 flex h-10 w-10 items-center justify-center rounded-full border border-cyan-400/40 bg-black/70 text-cyan-200 backdrop-blur-md cursor-pointer"
+                    style={{ pointerEvents: 'auto', touchAction: 'none', ...atomDrag.style }}
+                >
+                    <MessageSquareText className="h-4 w-4" />
+                </button>
+            )}
+
+            {tourBubble && tourOpen && (
                 <div
                     key={tourBubble.id}
                     data-testid="atom-onboarding-bubble"
@@ -1021,8 +1043,9 @@ export const FlowingLight: React.FC<FlowingLightProps> = ({
                                 {tourBubble.speaker || 'ATOM'}
                             </span>
                         </div>
-                        <span className="font-mono text-[10px] text-white/50">
+                        <span className="flex items-center gap-2 font-mono text-[10px] text-white/50">
                             {tourBubble.stepIndex + 1}/{tourBubble.totalSteps}
+                            <button type="button" aria-label="Close ATOM guide" data-tag-popout onClick={() => setTourOpen(false)} className="px-1 text-white/60 hover:text-white cursor-pointer">✕</button>
                         </span>
                     </div>
                     <p className="text-xs leading-relaxed text-white/90">

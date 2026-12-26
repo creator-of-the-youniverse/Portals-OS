@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useDraggable } from "../TagPopout";
 import {
   ExternalLink,
   Maximize2,
@@ -50,6 +51,7 @@ export const MultiverseObservatoryWindow: React.FC<MultiverseObservatoryWindowPr
 }) => {
   const [rect, setRect] = useState<WindowRect>(() => computeInitialRect());
   const [minimized, setMinimized] = useState(false);
+  const pillDrag = useDraggable("Observatory");
   const [maximized, setMaximized] = useState(false);
   const [iframeState, setIframeState] = useState<"loading" | "loaded" | "error">("loading");
   const [showSlowHint, setShowSlowHint] = useState(false);
@@ -162,12 +164,15 @@ export const MultiverseObservatoryWindow: React.FC<MultiverseObservatoryWindowPr
           <button
             type="button"
             data-testid="observatory-minimized-pill"
-            onClick={() => setMinimized(false)}
-            className="flex items-center gap-2 rounded-full border border-cyan-400/40 bg-[#060913]/95 px-3.5 py-2 text-xs font-mono text-cyan-100 shadow-[0_8px_28px_rgba(0,0,0,0.75)] backdrop-blur-xl hover:border-cyan-300/70 transition-colors cursor-pointer"
+            data-tag-popout
+            onPointerDown={pillDrag.startDrag}
+            onClick={() => !pillDrag.moved.current && setMinimized(false)}
+            style={{ ...pillDrag.style, touchAction: "none" }}
+            aria-label="Restore ItsYouOnline Multiverse Observatory"
+            title="Restore Observatory"
+            className="flex items-center gap-2 rounded-full border border-cyan-400/40 bg-[#060913]/95 p-2.5 text-xs font-mono text-cyan-100 shadow-[0_8px_28px_rgba(0,0,0,0.75)] backdrop-blur-xl hover:border-cyan-300/70 transition-colors cursor-pointer"
           >
             <Telescope className="h-3.5 w-3.5 text-cyan-300" />
-            <span>ItsYouOnline Multiverse Observatory</span>
-            <span className="text-[10px] uppercase tracking-wider text-cyan-300/80">Restore</span>
           </button>
         </div>
       )}
