@@ -955,6 +955,16 @@ export const FoundingAngelsOffer: React.FC<FoundingAngelsOfferProps> = ({ onNavi
                     Your Free Homeverse / Citizen identity requires no purchase. Genesis 001 remains non-purchasable, non-transferable, and separate from paid Founding tiers.
                   </p>
                 </div>
+                <div id="refund-policy" className="md:col-span-2 p-3.5 rounded-xl bg-white/[0.03] border border-white/8">
+                  <h4 className="font-semibold text-white/90 tracking-wide mb-1">
+                    Refund Policy
+                  </h4>
+                  <p className="text-white/65 leading-relaxed">
+                    You may request a full refund within 14 days of purchase by emailing{" "}
+                    <a href="mailto:accounts@itsyouonline.com?subject=Founding%20refund%20request" className="underline text-white/85">accounts@itsyouonline.com</a>{" "}
+                    from your account email. A refund ends the Founding membership and its benefits, including any unused name claims, and its founding number is not reissued. After 14 days, payments are non-refundable except where the law requires otherwise. Nothing here limits your legal rights.
+                  </p>
+                </div>
               </div>
             </section>
 
